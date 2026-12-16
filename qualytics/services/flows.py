@@ -1,9 +1,9 @@
-"""Flow service functions: run a flow and wait for its execution to finish."""
+"""Flow service functions: wait for a flow execution to finish."""
 
 import time
 
 from ..api.client import QualyticsClient
-from ..api.flows import execute_flow, get_flow_execution
+from ..api.flows import get_flow_execution
 
 DEFAULT_POLL_INTERVAL = 5  # seconds between polls
 DEFAULT_TIMEOUT = 1800  # 30 minutes max wait
@@ -30,31 +30,31 @@ def wait_for_flow_execution(
 
     Returns the finished execution, or None when *timeout* seconds pass first.
     """
-    start = clock()
+    deadline = clock() + timeout
     while True:
         execution = get_flow_execution(client, execution_id)
         if is_finished(execution):
             return execution
-        if clock() - start >= timeout:
+        remaining = deadline - clock()
+        if remaining <= 0:
             return None
-        sleep(poll_interval)
+        # Never sleep past the deadline: the last check happens when it is due.
+        sleep(min(poll_interval, remaining))
 
 
-def run_flow(
+def finish_flow_execution(
     client: QualyticsClient,
-    flow_id: int,
+    execution: dict,
     *,
-    wait: bool = False,
     poll_interval: int = DEFAULT_POLL_INTERVAL,
     timeout: int = DEFAULT_TIMEOUT,
 ) -> tuple[dict, bool]:
-    """Execute a flow, optionally waiting for the run to finish.
+    """Wait for a started flow execution to finish.
 
-    Returns ``(execution, timed_out)``. Without *wait* the execution is the one
-    the API returned at start and ``timed_out`` is False.
+    Returns ``(execution, timed_out)``: the latest state of the run, and
+    whether it was still running when *timeout* seconds passed.
     """
-    execution = execute_flow(client, flow_id)
-    if not wait or is_finished(execution):
+    if is_finished(execution):
         return execution, False
     finished = wait_for_flow_execution(
         client, execution["id"], poll_interval=poll_interval, timeout=timeout

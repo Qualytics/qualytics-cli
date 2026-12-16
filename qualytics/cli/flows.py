@@ -8,13 +8,19 @@ import typer
 from ..api.client import QualyticsAPIError, get_client
 from ..api.flows import (
     abort_flow_execution,
+    execute_flow,
     get_flow,
     get_flow_execution,
     list_all_flows,
     list_flow_executions,
     set_flow_deactivated,
 )
-from ..services.flows import DEFAULT_POLL_INTERVAL, DEFAULT_TIMEOUT, run_flow
+from ..services.flows import (
+    DEFAULT_POLL_INTERVAL,
+    DEFAULT_TIMEOUT,
+    finish_flow_execution,
+    is_finished,
+)
 from ..utils.serialization import OutputFormat, format_for_display
 
 from . import add_suggestion_callback
@@ -71,12 +77,14 @@ def _check_choices(values: list[str] | None, valid: set[str], option: str) -> No
 
 
 @contextmanager
-def _api_errors(action: str) -> Iterator[None]:
-    """Turn an API error into a one-line message and exit code 1."""
+def _api_errors(action: str, hint: str | None = None) -> Iterator[None]:
+    """Turn an API error into a one-line message (plus an optional hint) and exit 1."""
     try:
         yield
     except QualyticsAPIError as e:
         err_console.print(f"[red]Failed to {action}: {e.message}[/red]")
+        if hint:
+            err_console.print(f"[yellow]{hint}[/yellow]")
         raise typer.Exit(code=1)
 
 
@@ -209,17 +217,22 @@ def flows_execute(
     """Run a flow now, whatever its trigger."""
     client = get_client()
     with _api_errors(f"execute flow {flow_id}"):
-        if wait:
-            with status(f"[bold cyan]Running flow {flow_id}...[/bold cyan]"):
-                execution, timed_out = run_flow(
-                    client,
-                    flow_id,
-                    wait=True,
-                    poll_interval=poll_interval,
-                    timeout=timeout,
-                )
-        else:
-            execution, timed_out = run_flow(client, flow_id)
+        execution = execute_flow(client, flow_id)
+    timed_out = False
+    if wait and not is_finished(execution):
+        execution_id = execution.get("id")
+        # Name the run before waiting, so a failed status check still leaves its ID.
+        err_console.print(f"Started flow execution {execution_id}")
+        with (
+            _api_errors(
+                f"check flow execution {execution_id}",
+                hint=f"Check it with 'qualytics flows executions get --id {execution_id}'.",
+            ),
+            status(f"[bold cyan]Running flow {flow_id}...[/bold cyan]"),
+        ):
+            execution, timed_out = finish_flow_execution(
+                client, execution, poll_interval=poll_interval, timeout=timeout
+            )
 
     result = execution.get("result")
     err_console.print(f"[bold]Flow execution {execution.get('id')}: {result}[/bold]\n")

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from qualytics.api.client import NotFoundError
+from qualytics.api.client import NotFoundError, ServerError
 from qualytics.api.flows import (
     abort_flow_execution,
     execute_flow,
@@ -17,7 +17,7 @@ from qualytics.api.flows import (
     set_flow_deactivated,
 )
 from qualytics.qualytics import app
-from qualytics.services.flows import run_flow, wait_for_flow_execution
+from qualytics.services.flows import finish_flow_execution, wait_for_flow_execution
 
 
 def _mock_response(json_data):
@@ -178,30 +178,54 @@ class TestWaitForFlowExecution:
         )
         assert result is None
 
+    def test_never_sleeps_past_the_timeout(self):
+        client = _client(get=RUNNING)
+        now = [0.0]
+        sleeps = []
 
-class TestRunFlow:
-    def test_without_wait_returns_the_started_run(self):
-        client = _client(post=RUNNING)
-        assert run_flow(client, 7) == (RUNNING, False)
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        result = wait_for_flow_execution(
+            client,
+            90,
+            poll_interval=300,
+            timeout=10,
+            sleep=sleep,
+            clock=lambda: now[0],
+        )
+        assert result is None
+        assert sleeps == [10]
+        assert client.get.call_count == 2
+
+
+class TestFinishFlowExecution:
+    def test_a_finished_run_is_returned_as_is(self):
+        client = MagicMock()
+        assert finish_flow_execution(client, SUCCESS) == (SUCCESS, False)
         client.get.assert_not_called()
 
-    def test_with_wait_returns_the_finished_run(self):
-        client = _client(post=RUNNING, get=SUCCESS)
-        assert run_flow(client, 7, wait=True) == (SUCCESS, False)
+    def test_waits_for_a_running_run(self):
+        client = _client(get=SUCCESS)
+        assert finish_flow_execution(client, RUNNING) == (SUCCESS, False)
 
     def test_timeout_is_reported(self):
-        client = _client(post=RUNNING, get=RUNNING)
+        client = _client(get=RUNNING)
         with patch(
             "qualytics.services.flows.wait_for_flow_execution", return_value=None
         ):
-            assert run_flow(client, 7, wait=True, timeout=1) == (RUNNING, True)
+            assert finish_flow_execution(client, RUNNING, timeout=1) == (RUNNING, True)
 
     def test_run_that_finishes_after_the_last_poll_is_not_a_timeout(self):
-        client = _client(post=RUNNING, get=SUCCESS)
+        client = _client(get=SUCCESS)
         with patch(
             "qualytics.services.flows.wait_for_flow_execution", return_value=None
         ):
-            assert run_flow(client, 7, wait=True, timeout=1) == (SUCCESS, False)
+            assert finish_flow_execution(client, RUNNING, timeout=1) == (
+                SUCCESS,
+                False,
+            )
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -302,6 +326,17 @@ class TestFlowsCli:
         client.get.return_value = _mock_response({**SUCCESS, "result": "failure"})
         result = cli_runner.invoke(app, ["flows", "execute", "--id", "7", "--wait"])
         assert result.exit_code == 1
+
+    def test_execute_wait_keeps_the_run_id_when_a_status_check_fails(
+        self, cli_runner, client
+    ):
+        client.post.return_value = _mock_response(RUNNING)
+        client.get.side_effect = ServerError(502, "Bad gateway")
+        result = cli_runner.invoke(app, ["flows", "execute", "--id", "7", "--wait"])
+        assert result.exit_code == 1
+        assert "Started flow execution 90" in result.stderr
+        assert "Failed to check flow execution 90" in result.stderr
+        assert "qualytics flows executions get --id 90" in result.stderr
 
     def test_execute_rejects_a_zero_poll_interval(self, cli_runner, client):
         result = cli_runner.invoke(
