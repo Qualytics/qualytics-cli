@@ -1,5 +1,6 @@
 """CLI commands for scheduling operations."""
 
+import hashlib
 import os
 import platform
 import shlex
@@ -27,10 +28,39 @@ from . import add_suggestion_callback
 schedule_app = typer.Typer(name="schedule", help="Manage scheduled operations")
 add_suggestion_callback(schedule_app, "schedule")
 
+
+def _schedule_dir() -> str:
+    """The config folder as an absolute path: cron runs from $HOME and expands no ``~``."""
+    return os.path.abspath(os.path.expanduser(BASE_PATH))
+
+
+def _server_key(base_url: str) -> str:
+    return hashlib.sha1(base_url.encode("utf-8")).hexdigest()[:12]
+
+
 # The token lives in owner-only files that the scheduled job reads at run time,
-# never in the crontab, the command line (visible in `ps`) or the scripts.
-SCHEDULE_HEADER_PATH = os.path.join(BASE_PATH, "schedule-auth-header")
-SCHEDULE_TOKEN_PATH = os.path.join(BASE_PATH, "schedule-token")
+# never in the crontab, the command line (visible in `ps`) or the scripts. There
+# is one file per server, so scheduling against a second deployment does not
+# swap the token the first one's jobs send.
+def _header_path(base_url: str) -> str:
+    return os.path.join(
+        _schedule_dir(), f"schedule-auth-header-{_server_key(base_url)}"
+    )
+
+
+def _token_path(base_url: str) -> str:
+    return os.path.join(_schedule_dir(), f"schedule-token-{_server_key(base_url)}")
+
+
+def _cron_escape(text: str) -> str:
+    """Cron turns an unescaped ``%`` in a command into a newline."""
+    return text.replace("%", "\\%")
+
+
+def _url_markers(export_url: str) -> list[str]:
+    """How an entry for *export_url* reads in a crontab, escaped or (older CLIs) not."""
+    marker = f"--url {shlex.quote(export_url)}"
+    return [_cron_escape(marker), marker]
 
 
 def _build_export_url(
@@ -41,14 +71,17 @@ def _build_export_url(
     return f"{base_url}export/{option}?{urlencode(query)}"
 
 
-def _cron_line(crontab_expression: str, export_url: str, log_file_path: str) -> str:
+def _cron_line(
+    crontab_expression: str, export_url: str, header_path: str, log_file_path: str
+) -> str:
     """One crontab entry that POSTs to *export_url* with the token read from a file."""
-    return (
-        f"{crontab_expression} /usr/bin/curl --silent --show-error --request POST "
+    command = (
+        "/usr/bin/curl --silent --show-error --request POST "
         f"--url {shlex.quote(export_url)} "
-        f"--header @{shlex.quote(SCHEDULE_HEADER_PATH)} "
+        f"--header @{shlex.quote(header_path)} "
         f">> {shlex.quote(log_file_path)} 2>&1"
     )
+    return f"{crontab_expression} {_cron_escape(command)}"
 
 
 def _merge_crontab(existing: str, new_lines: list[str], export_urls: list[str]) -> str:
@@ -58,12 +91,14 @@ def _merge_crontab(existing: str, new_lines: list[str], export_urls: list[str]) 
     replaced, so re-scheduling an export moves it instead of running it twice,
     and entries from older CLI versions, which carried the token inline, go away.
     """
-    markers = [f"--url {shlex.quote(url)}" for url in export_urls]
+    markers = [marker for url in export_urls for marker in _url_markers(url)]
     kept = [
         line
         for line in existing.splitlines()
-        if line.strip() and not any(marker in line for marker in markers)
+        if not any(marker in line for marker in markers)
     ]
+    while kept and not kept[-1].strip():
+        kept.pop()
     return "\n".join(kept + new_lines) + "\n"
 
 
@@ -72,15 +107,17 @@ def _read_crontab() -> str:
     result = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
     if result.returncode == 0:
         return result.stdout
-    if "no crontab" in result.stderr.lower():
+    error = result.stderr.lower()
+    # Vixie/cronie: "no crontab for <user>"; BusyBox: "can't open '<user>': No such file".
+    if "no crontab" in error or ("can't open" in error and "no such file" in error):
         return ""
     raise subprocess.CalledProcessError(
         result.returncode, ["crontab", "-l"], result.stdout, result.stderr
     )
 
 
-def _powershell_script(export_url: str) -> str:
-    token_path = SCHEDULE_TOKEN_PATH.replace("'", "''")
+def _powershell_script(export_url: str, token_path: str) -> str:
+    token_path = token_path.replace("'", "''")
     url = export_url.replace("'", "''")
     return (
         f"$token = (Get-Content -Raw -LiteralPath '{token_path}').Trim()\n"
@@ -147,12 +184,15 @@ def schedule(
     ]
 
     if operating_system == "Windows":
-        write_private_file(SCHEDULE_TOKEN_PATH, token + "\n")
+        token_path = _token_path(base_url)
+        write_private_file(token_path, token + "\n")
         for option, export_url in zip(options, export_urls):
             script_location = os.path.join(
-                BASE_PATH, f"task_scheduler_script_{option}_{datastore}.ps1"
+                _schedule_dir(), f"task_scheduler_script_{option}_{datastore}.ps1"
             )
-            write_private_file(script_location, _powershell_script(export_url))
+            write_private_file(
+                script_location, _powershell_script(export_url, token_path)
+            )
             print(
                 f"[bold green]PowerShell script successfully created! Please check the script at: {script_location}[/bold green]"
             )
@@ -164,12 +204,14 @@ def schedule(
         )
         raise typer.Exit(code=1)
 
-    write_private_file(SCHEDULE_HEADER_PATH, f"Authorization: Bearer {token}\n")
+    header_path = _header_path(base_url)
+    write_private_file(header_path, f"Authorization: Bearer {token}\n")
     new_lines = [
         _cron_line(
             crontab_expression,
             export_url,
-            os.path.join(BASE_PATH, f"schedule_{option}.txt"),
+            header_path,
+            os.path.join(_schedule_dir(), f"schedule_{option}.txt"),
         )
         for option, export_url in zip(options, export_urls)
     ]

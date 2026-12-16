@@ -401,7 +401,7 @@ MCP layer (fastmcp)  ─────────┘
 | File | Purpose |
 |------|---------|
 | `config.yaml` | URL, token, ssl_verify (auto-migrated from legacy `config.json`). Written owner-only (0600) by `write_private_file` |
-| `schedule-auth-header` / `schedule-token` | Token read at run time by `schedule export-metadata` jobs (cron / PowerShell), owner-only; the crontab and scripts never hold the token |
+| `schedule-auth-header-<server>` / `schedule-token-<server>` | Token read at run time by `schedule export-metadata` jobs (cron / PowerShell), owner-only, one file per server URL (`<server>` is a hash of it); the crontab and scripts never hold the token |
 | `schedule-operation.txt` | Record of crontab entries the CLI added (owner-only) |
 | `data_checks.yaml` | Default checks export location |
 | `data_checks_template.yaml` | Default templates export location |

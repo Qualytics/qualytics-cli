@@ -22,6 +22,7 @@ from qualytics.services.datastores import (
     build_update_datastore_payload,
     flatten_datastore_for_put,
 )
+from qualytics.api.client import QualyticsAPIError
 from qualytics.qualytics import app
 
 
@@ -585,6 +586,34 @@ class TestDatastoresUpdateCLI:
             1,
             {"one_record_anomaly_per_check": True},
         )
+
+    @patch("qualytics.cli.datastores.update_default_settings")
+    @patch("qualytics.cli.datastores.update_datastore")
+    @patch("qualytics.cli.datastores.get_datastore")
+    @patch("qualytics.cli.datastores.get_client")
+    def test_defaults_failing_after_the_put_says_the_put_was_applied(
+        self, mock_gc, mock_get, mock_update, mock_defaults, cli_runner
+    ):
+        mock_gc.return_value = _mock_client()
+        mock_get.return_value = self._EXISTING_DS.copy()
+        mock_update.return_value = {"id": 1}
+        mock_defaults.side_effect = QualyticsAPIError(500, "boom")
+        result = cli_runner.invoke(
+            app,
+            [
+                "datastores",
+                "update",
+                "--id",
+                "1",
+                "--name",
+                "Renamed",
+                "--one-record-anomaly-per-check",
+            ],
+        )
+        assert result.exit_code == 1
+        mock_update.assert_called_once()
+        assert "fields were updated" in result.stderr
+        assert "boom" in result.stderr
 
     @patch("qualytics.cli.datastores.update_default_settings")
     @patch("qualytics.cli.datastores.update_datastore")

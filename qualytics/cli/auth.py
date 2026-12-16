@@ -17,6 +17,7 @@ from ..config import is_token_valid, load_config, save_config, CONFIG_PATH
 from ..utils import validate_and_format_url
 
 from . import add_suggestion_callback
+from .output import err_console
 from .progress import status
 
 auth_app = typer.Typer(name="auth", help="Authenticate with Qualytics")
@@ -36,7 +37,7 @@ def _warn_if_plain_http(base_url: str) -> None:
         or host.endswith(".localhost")
     ):
         return
-    print(
+    err_console.print(
         f"[bold yellow]{host} is reached over http://, so your token is sent "
         "unencrypted. Use https:// unless this is a trusted local server.[/bold yellow]"
     )

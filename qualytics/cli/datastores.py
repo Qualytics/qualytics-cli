@@ -304,7 +304,17 @@ def datastores_update(
         result = update_datastore(client, datastore_id, full_payload)
 
     if defaults:
-        settings = update_default_settings(client, datastore_id, defaults)
+        try:
+            settings = update_default_settings(client, datastore_id, defaults)
+        except QualyticsAPIError as e:
+            if result is None:
+                raise
+            # The PUT above is already applied: say so instead of a bare error.
+            err_console.print(
+                f"[red]Datastore {datastore_id} fields were updated, but changing "
+                f"its default settings failed: {e.message}[/red]"
+            )
+            raise typer.Exit(code=1)
         result = {**result, "default_settings": settings} if result else settings
 
     err_console.print(f"[green]Datastore {datastore_id} updated successfully.[/green]")

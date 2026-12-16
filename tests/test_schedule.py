@@ -13,17 +13,13 @@ from qualytics.qualytics import app
 
 TOKEN = "header.payload.signature"
 URL = "https://example.com/api/export/checks?datastore=42&containers=1"
+BASE_URL = "https://example.com/api/"
+KEY = schedule_mod._server_key(BASE_URL)
 
 
 @pytest.fixture
 def paths(tmp_path, monkeypatch):
     monkeypatch.setattr(schedule_mod, "BASE_PATH", str(tmp_path))
-    monkeypatch.setattr(
-        schedule_mod, "SCHEDULE_HEADER_PATH", str(tmp_path / "schedule-auth-header")
-    )
-    monkeypatch.setattr(
-        schedule_mod, "SCHEDULE_TOKEN_PATH", str(tmp_path / "schedule-token")
-    )
     monkeypatch.setattr(
         schedule_mod, "CRONTAB_COMMANDS_PATH", str(tmp_path / "schedule-operation.txt")
     )
@@ -62,7 +58,7 @@ class FakeCrontab:
         raise AssertionError(args)
 
 
-def _run(cli_runner, crontab, system="Linux", options="checks"):
+def _run(cli_runner, crontab, system="Linux", options="checks", datastore="42"):
     with (
         patch.object(schedule_mod.platform, "system", return_value=system),
         patch.object(schedule_mod.subprocess, "run", side_effect=crontab),
@@ -75,7 +71,7 @@ def _run(cli_runner, crontab, system="Linux", options="checks"):
                 "--crontab",
                 "0 * * * *",
                 "--datastore",
-                "42",
+                datastore,
                 "--containers",
                 "1",
                 "--options",
@@ -105,6 +101,37 @@ class TestMergeCrontab:
     def test_starts_an_empty_crontab(self):
         assert schedule_mod._merge_crontab("", ["a", "b"], [URL]) == "a\nb\n"
 
+    def test_keeps_blank_lines_between_entries(self):
+        merged = schedule_mod._merge_crontab("a\n\nb\n\n", ["new"], [URL])
+        assert merged == "a\n\nb\nnew\n"
+
+    def test_replaces_an_entry_whose_url_has_an_escaped_percent(self):
+        url = "https://example.com/api/export/checks?datastore=1%2C2"
+        old = schedule_mod._cron_line("0 * * * *", url, "/h", "/log")
+        merged = schedule_mod._merge_crontab(f"{old}\n", ["new"], [url])
+        assert merged == "new\n"
+
+
+class TestCronLine:
+    def test_percent_signs_are_escaped_for_cron(self):
+        line = schedule_mod._cron_line(
+            "0 * * * *", "https://x/api/export/checks?datastore=1%2C2", "/h", "/log"
+        )
+        assert "1\\%2C2" in line
+        assert "%" not in line.replace("\\%", "")
+
+
+class TestReadCrontab:
+    def test_busybox_without_a_crontab_reads_as_empty(self):
+        missing = subprocess.CompletedProcess(
+            ["crontab", "-l"],
+            1,
+            "",
+            "crontab: can't open 'root': No such file or directory\n",
+        )
+        with patch.object(schedule_mod.subprocess, "run", return_value=missing):
+            assert schedule_mod._read_crontab() == ""
+
 
 class TestScheduleLinux:
     def test_existing_jobs_survive_and_token_stays_out_of_crontab(
@@ -115,10 +142,10 @@ class TestScheduleLinux:
         assert result.exit_code == 0, result.output
         assert crontab.installed.startswith("0 1 * * * /usr/local/bin/backup\n")
         assert TOKEN not in crontab.installed
-        assert f"--header @{paths / 'schedule-auth-header'}" in crontab.installed
+        assert f"--header @{paths / f'schedule-auth-header-{KEY}'}" in crontab.installed
         assert f"--url '{URL}'" in crontab.installed
         assert TOKEN not in (paths / "schedule-operation.txt").read_text()
-        header = (paths / "schedule-auth-header").read_text()
+        header = (paths / f"schedule-auth-header-{KEY}").read_text()
         assert header == f"Authorization: Bearer {TOKEN}\n"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
@@ -127,7 +154,7 @@ class TestScheduleLinux:
         record.write_text("old entry with a token\n")
         os.chmod(record, 0o644)
         assert _run(cli_runner, FakeCrontab(None)).exit_code == 0
-        for name in ("schedule-auth-header", "schedule-operation.txt"):
+        for name in (f"schedule-auth-header-{KEY}", "schedule-operation.txt"):
             assert stat.S_IMODE(os.stat(paths / name).st_mode) == 0o600, name
 
     def test_first_crontab_for_the_user(self, cli_runner, paths):
@@ -155,6 +182,32 @@ class TestScheduleLinux:
         assert result.exit_code == 1
         assert "permission denied" in (paths / "schedule-errors.txt").read_text()
 
+    def test_each_server_keeps_its_own_token(self, cli_runner, paths, monkeypatch):
+        prod = FakeCrontab(None)
+        assert _run(cli_runner, prod).exit_code == 0
+        monkeypatch.setattr(
+            schedule_mod,
+            "load_config",
+            lambda: {"url": "https://staging.example.com", "token": "staging.token.x"},
+        )
+        staging = FakeCrontab(prod.installed)
+        assert _run(cli_runner, staging).exit_code == 0
+        assert staging.installed.count("/usr/bin/curl") == 2
+        prod_header = (paths / f"schedule-auth-header-{KEY}").read_text()
+        assert prod_header == f"Authorization: Bearer {TOKEN}\n"
+        assert f"schedule-auth-header-{KEY}" in staging.installed.splitlines()[0]
+
+    def test_relative_config_home_becomes_absolute(
+        self, cli_runner, paths, monkeypatch
+    ):
+        monkeypatch.chdir(paths)
+        monkeypatch.setattr(schedule_mod, "BASE_PATH", "rel-config")
+        crontab = FakeCrontab(None)
+        assert _run(cli_runner, crontab).exit_code == 0
+        header = paths / "rel-config" / f"schedule-auth-header-{KEY}"
+        assert f"--header @{header}" in crontab.installed
+        assert header.exists()
+
 
 class TestScheduleOtherSystems:
     def test_windows_script_reads_the_token_file(self, cli_runner, paths):
@@ -162,8 +215,8 @@ class TestScheduleOtherSystems:
         assert result.exit_code == 0, result.output
         script = (paths / "task_scheduler_script_checks_42.ps1").read_text()
         assert TOKEN not in script
-        assert str(paths / "schedule-token") in script
-        assert (paths / "schedule-token").read_text().strip() == TOKEN
+        assert str(paths / f"schedule-token-{KEY}") in script
+        assert (paths / f"schedule-token-{KEY}").read_text().strip() == TOKEN
 
     def test_macos_uses_cron(self, cli_runner, paths):
         crontab = FakeCrontab(None)

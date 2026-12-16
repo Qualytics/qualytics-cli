@@ -492,3 +492,5 @@ class TestPlainHttpWarning:
         result = runner.invoke(app, ["auth", "init", "--url", url, "--token", "t"])
         assert result.exit_code == 0
         assert ("unencrypted" in result.output) is warned
+        # A warning, so it goes to stderr and never into captured stdout.
+        assert "unencrypted" not in result.stdout
