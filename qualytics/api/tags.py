@@ -47,13 +47,20 @@ def list_all_tags(client: QualyticsClient, *, name: str | None = None) -> list[d
     return all_tags
 
 
-def find_tags_by_name(client: QualyticsClient, tag_name: str) -> list[dict]:
-    """The visible tags whose name is exactly ``tag_name`` (a global and a team tag may share it)."""
-    return [
-        tag
-        for tag in list_all_tags(client, name=tag_name)
-        if tag.get("name") == tag_name
-    ]
+def find_tag_by_name(client: QualyticsClient, tag_name: str) -> dict | None:
+    """The visible tag named exactly ``tag_name``, or None.
+
+    Tag names are unique across the workspace (global and team tags alike); the
+    ``name`` filter also matches longer names, so keep only the exact one.
+    """
+    return next(
+        (
+            tag
+            for tag in list_all_tags(client, name=tag_name)
+            if tag.get("name") == tag_name
+        ),
+        None,
+    )
 
 
 def create_tag(client: QualyticsClient, payload: dict) -> dict:

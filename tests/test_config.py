@@ -79,6 +79,10 @@ class TestSaveConfig:
 class TestWritePrivateFile:
     """Token files are swapped in whole, so a reader never sees a partial one."""
 
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="Windows refuses to replace a file another handle has open",
+    )
     def test_a_reader_keeps_the_old_complete_file(self, tmp_path):
         path = tmp_path / "schedule-auth-header"
         write_private_file(str(path), "Authorization: Bearer old\n")
