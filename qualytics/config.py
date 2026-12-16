@@ -2,6 +2,7 @@
 
 import json
 import os
+import tempfile
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 
@@ -44,20 +45,31 @@ class ConfigError(ValueError):
 def write_private_file(path: str, text: str) -> None:
     """Write *text* to *path* so only the current user can read it.
 
-    Used for anything holding a token. A new folder is created as 0700 and the
-    file as 0600; an existing file is tightened to 0600 before it is rewritten,
-    so a config saved by an older version stops being readable by other users.
+    Used for anything holding a token. A new folder is created as 0700. The
+    text goes to a 0600 temporary file beside *path*, which then replaces it in
+    one step: a scheduled job reading the token never sees a half-written file,
+    and a config saved by an older version (maybe readable by other users) is
+    replaced by an owner-only one.
     """
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # Write through a symlink (a dotfiles-managed config) instead of replacing it.
+    target = os.path.realpath(path)
+    folder = os.path.dirname(target)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        dir=folder, prefix=f".{os.path.basename(target)}.", suffix=".tmp"
+    )
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def save_config(data):
