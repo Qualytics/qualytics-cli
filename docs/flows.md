@@ -44,7 +44,7 @@ qualytics flows deactivate --id 42
 qualytics flows activate --id 42
 ```
 
-A deactivated flow keeps its trigger and actions, but its trigger no longer runs it. You need Editor on every datastore the flow touches.
+A deactivated flow keeps its trigger and actions, but its trigger no longer runs it. See [Permissions](#permissions) for who can do this.
 
 ## Running a flow
 
@@ -56,7 +56,16 @@ qualytics flows execute --id 42
 qualytics flows execute --id 42 --wait --timeout 600
 ```
 
-`execute` runs the flow whatever its trigger. A deactivated flow is refused (HTTP 403), and running, activating, deactivating or aborting a flow needs Editor on every datastore it touches, unless you are an Admin. With `--wait`, the CLI prints the new execution ID, polls the run every `--poll-interval` seconds (default 5) and stops after `--timeout` seconds (default 1800), even when the poll interval is longer. A run still going at the timeout, or a status check that fails, exits 1 and prints the command to check the run later.
+`execute` runs the flow whatever its trigger. A deactivated flow is refused (HTTP 403). With `--wait`, the CLI prints the new execution ID, polls the run every `--poll-interval` seconds (default 5) and stops after `--timeout` seconds (default 1800), even when the poll interval is longer. A run still going at the timeout, or a status check that fails, exits 1 and prints the command to check the run later.
+
+## Permissions
+
+These commands follow the same rules as the UI. Admins can do all of them.
+
+- **Deactivate a flow or abort a run**: Editor on every datastore the flow touches.
+- **Activate or execute a flow**: Editor, plus the operation grant (Sync, Profile, Scan, Export or Materialize) for every operation action in the flow, on that action's datastore. Without it the request is refused (HTTP 403) before anything runs.
+- **Global Export actions**: executing a flow with a Global Export of check templates needs the Manager or Admin role; activating, deactivating or executing one with a Global Export of the Access Report needs Admin.
+- **System-managed flows**: Admin only.
 
 ## Flow runs
 

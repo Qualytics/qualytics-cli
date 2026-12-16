@@ -78,11 +78,14 @@ def _check_choices(values: list[str] | None, valid: set[str], option: str) -> No
 
 @contextmanager
 def _api_errors(action: str, hint: str | None = None) -> Iterator[None]:
-    """Turn an API error into a one-line message (plus an optional hint) and exit 1."""
+    """Turn an API or network error into a one-line message (plus an optional hint) and exit 1."""
     try:
         yield
-    except QualyticsAPIError as e:
-        err_console.print(f"[red]Failed to {action}: {e.message}[/red]")
+    except (QualyticsAPIError, ConnectionError) as e:
+        # The client raises the built-in ConnectionError (no .message) for
+        # connection, SSL and timeout failures.
+        message = e.message if isinstance(e, QualyticsAPIError) else str(e)
+        err_console.print(f"[red]Failed to {action}: {message}[/red]")
         if hint:
             err_console.print(f"[yellow]{hint}[/yellow]")
         raise typer.Exit(code=1)

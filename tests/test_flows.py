@@ -338,6 +338,26 @@ class TestFlowsCli:
         assert "Failed to check flow execution 90" in result.stderr
         assert "qualytics flows executions get --id 90" in result.stderr
 
+    def test_execute_wait_keeps_the_run_id_when_the_connection_drops(
+        self, cli_runner, client
+    ):
+        client.post.return_value = _mock_response(RUNNING)
+        client.get.side_effect = ConnectionError("Could not connect to the server.")
+        result = cli_runner.invoke(app, ["flows", "execute", "--id", "7", "--wait"])
+        assert result.exit_code == 1
+        assert result.exception is None or isinstance(result.exception, SystemExit)
+        assert (
+            "Failed to check flow execution 90: Could not connect to the server."
+            in result.stderr
+        )
+        assert "qualytics flows executions get --id 90" in result.stderr
+
+    def test_get_reports_a_connection_failure(self, cli_runner, client):
+        client.get.side_effect = ConnectionError("Request timed out after 30s.")
+        result = cli_runner.invoke(app, ["flows", "get", "--id", "7"])
+        assert result.exit_code == 1
+        assert "Failed to get flow 7: Request timed out after 30s." in result.stderr
+
     def test_execute_rejects_a_zero_poll_interval(self, cli_runner, client):
         result = cli_runner.invoke(
             app, ["flows", "execute", "--id", "7", "--wait", "--poll-interval", "0"]
