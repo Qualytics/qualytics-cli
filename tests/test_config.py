@@ -1,6 +1,9 @@
 """Tests for configuration management."""
 
 import json
+import os
+import stat
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -52,6 +55,24 @@ class TestSaveConfig:
             save_config({"url": "new"})
         data = yaml.safe_load(config_path.read_text())
         assert data["url"] == "new"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+    def test_save_config_is_owner_only(self, tmp_path):
+        config_path = tmp_path / "home" / "config.yaml"
+        with patch("qualytics.config.CONFIG_PATH", str(config_path)):
+            save_config({"url": "https://example.com/api", "token": "secret"})
+        assert stat.S_IMODE(os.stat(config_path).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(config_path.parent).st_mode) == 0o700
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+    def test_save_config_tightens_an_older_readable_file(self, tmp_path):
+        config_path = tmp_path / "config.yaml"
+        config_path.write_text("token: old\n")
+        os.chmod(config_path, 0o644)
+        with patch("qualytics.config.CONFIG_PATH", str(config_path)):
+            save_config({"url": "https://example.com/api", "token": "new"})
+        assert stat.S_IMODE(os.stat(config_path).st_mode) == 0o600
+        assert yaml.safe_load(config_path.read_text())["token"] == "new"
 
 
 class TestLoadConfig:

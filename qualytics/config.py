@@ -41,13 +41,33 @@ class ConfigError(ValueError):
     pass
 
 
+def write_private_file(path: str, text: str) -> None:
+    """Write *text* to *path* so only the current user can read it.
+
+    Used for anything holding a token. A new folder is created as 0700 and the
+    file as 0600; an existing file is tightened to 0600 before it is rewritten,
+    so a config saved by an older version stops being readable by other users.
+    """
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
 def save_config(data):
-    """Save configuration data to the config file (YAML format)."""
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    with open(CONFIG_PATH, "w") as f:
+    """Save configuration data to the config file (YAML format), owner-only."""
+    write_private_file(
+        CONFIG_PATH,
         yaml.safe_dump(
-            data, f, default_flow_style=False, sort_keys=False, allow_unicode=True
-        )
+            data, default_flow_style=False, sort_keys=False, allow_unicode=True
+        ),
+    )
 
 
 def _config_from_env():

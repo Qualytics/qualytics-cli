@@ -66,7 +66,9 @@ public class JdbcProbe {
         String jarPath = args[0];
         String jdbcUrl = args[1];
         String user    = args.length > 2 ? args[2] : null;
-        String pass    = args.length > 3 ? args[3] : null;
+        // The password comes from the environment so it never shows in `ps`;
+        // args[3] stays as a positional placeholder.
+        String pass    = System.getenv("QUALYTICS_PROBE_PASSWORD");
 
         Properties extraProps = new Properties();
         for (int i = 4; i < args.length; i++) {
@@ -450,6 +452,10 @@ def _compile_probe(tmpdir: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+# Other users can read a process's arguments (`ps`), but not its environment.
+_PROBE_PASSWORD_ENV = "QUALYTICS_PROBE_PASSWORD"
+
+
 def _run_probe(
     *,
     jar_path: str,
@@ -472,14 +478,18 @@ def _run_probe(
             os.path.abspath(jar_path),
             jdbc_url,
             user or "null",
-            password or "null",
+            "null",  # placeholder; the password goes in the environment
         ] + list(properties)
+        env = {k: v for k, v in os.environ.items() if k != _PROBE_PASSWORD_ENV}
+        if password:
+            env[_PROBE_PASSWORD_ENV] = password
 
         result = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
             timeout=120,
+            env=env,
         )
 
         # Forward stderr from the probe to our stderr for debugging

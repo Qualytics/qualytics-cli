@@ -4,6 +4,7 @@ from pathlib import Path
 
 import httpx
 import typer
+from rich.console import Console
 from fastmcp.client import Client
 from fastmcp.client.auth import OAuth
 from fastmcp.client.transports import StreamableHttpTransport
@@ -17,6 +18,8 @@ from key_value.aio.stores.filetree import (
 from ..config import BASE_PATH, CONFIG_PATH, load_config
 from ..mcp.server import auth_status
 from . import add_suggestion_callback
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 mcp_app = typer.Typer(name="mcp", help="Start an MCP server for LLM integrations")
 add_suggestion_callback(mcp_app, "mcp")
@@ -116,6 +119,15 @@ def mcp_serve(
     proxy.add_tool(auth_status)
 
     if transport in ("streamable-http", "http", "sse"):
+        if host not in _LOOPBACK_HOSTS:
+            # The local endpoint has no login of its own: whoever reaches it acts
+            # with this user's Qualytics grant. Off loopback, FastMCP also skips
+            # its Host/Origin (DNS-rebinding) checks.
+            Console(stderr=True).print(
+                f"[bold yellow]Serving on {host}:{port}: anyone who can reach this "
+                "address can use your Qualytics access, with no login. Keep the "
+                "default 127.0.0.1 unless the network is trusted.[/bold yellow]"
+            )
         proxy.run(transport="streamable-http", host=host, port=port)
     else:
         proxy.run(transport="stdio")

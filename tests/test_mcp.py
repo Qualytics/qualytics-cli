@@ -258,3 +258,32 @@ def test_mcp_grant_survives_restart_and_is_separate_per_url(tmp_path):
         assert asyncio.run(other_url.token_storage_adapter.get_tokens()) is None
 
     assert S_IMODE((tmp_path / "mcp-oauth").stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize(
+    ("host", "warned"), [("127.0.0.1", False), ("localhost", False), ("0.0.0.0", True)]
+)
+def test_mcp_serve_http_warns_off_loopback(cli_runner, tmp_path, host, warned):
+    import jwt as _jwt
+
+    from qualytics.qualytics import app
+
+    token = _jwt.encode(
+        {"sub": "u"}, key="test-secret-key-with-at-least-32-bytes", algorithm="HS256"
+    )
+    config = {"url": "https://demo.qualytics.io/api", "token": token}
+    with (
+        patch("qualytics.cli.mcp_cmd.load_config", return_value=config),
+        patch("qualytics.cli.mcp_cmd.BASE_PATH", str(tmp_path)),
+        patch("qualytics.cli.mcp_cmd.create_proxy") as mock_proxy,
+        patch("qualytics.cli.mcp_cmd.Client"),
+        patch("qualytics.cli.mcp_cmd.StreamableHttpTransport"),
+    ):
+        result = cli_runner.invoke(
+            app, ["mcp", "serve", "--transport", "streamable-http", "--host", host]
+        )
+    assert result.exit_code == 0, result.output
+    mock_proxy.return_value.run.assert_called_once_with(
+        transport="streamable-http", host=host, port=8000
+    )
+    assert ("no login" in result.output) is warned
