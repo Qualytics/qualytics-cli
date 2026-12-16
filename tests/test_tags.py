@@ -8,7 +8,7 @@ from qualytics.api.client import NotFoundError
 from qualytics.api.tags import (
     delete_tag,
     delete_tag_by_id,
-    find_tags_by_name,
+    find_tag_by_name,
     get_tag,
     list_tags,
 )
@@ -45,11 +45,18 @@ class TestTagApi:
             "items": [
                 {"id": 1, "name": "pii"},
                 {"id": 2, "name": "pii-strict"},
-                {"id": 3, "name": "pii"},
             ],
-            "total": 3,
+            "total": 2,
         }
-        assert [t["id"] for t in find_tags_by_name(client, "pii")] == [1, 3]
+        assert find_tag_by_name(client, "pii") == {"id": 1, "name": "pii"}
+
+    def test_find_by_name_ignores_longer_names(self):
+        client = _mock_client()
+        client.get.return_value.json.return_value = {
+            "items": [{"id": 2, "name": "pii-strict"}],
+            "total": 1,
+        }
+        assert find_tag_by_name(client, "pii") is None
 
     def test_delete_by_id_uses_the_ui_route(self):
         """POST /global-tags/{id}/delete works for any name (QUA-2869)."""
@@ -127,20 +134,20 @@ class TestTagsCreateCLI:
 
 class TestTagsDeleteCLI:
     @patch("qualytics.cli.tags.delete_tag_by_id")
-    @patch("qualytics.cli.tags.find_tags_by_name")
+    @patch("qualytics.cli.tags.find_tag_by_name")
     @patch("qualytics.cli.tags.get_client")
     def test_delete_by_name_resolves_the_id(
         self, mock_gc, mock_find, mock_delete, cli_runner
     ):
         mock_gc.return_value = _mock_client()
-        mock_find.return_value = [{"id": 9, "name": "a/b"}]
+        mock_find.return_value = {"id": 9, "name": "a/b"}
         result = cli_runner.invoke(app, ["tags", "delete", "--name", "a/b"])
         assert result.exit_code == 0
         assert mock_delete.call_args.args[1] == 9
         assert mock_delete.call_args.kwargs["fallback_name"] == "a/b"
 
     @patch("qualytics.cli.tags.delete_tag_by_id")
-    @patch("qualytics.cli.tags.find_tags_by_name")
+    @patch("qualytics.cli.tags.find_tag_by_name")
     @patch("qualytics.cli.tags.get_client")
     def test_delete_by_id_skips_lookup(
         self, mock_gc, mock_find, mock_delete, cli_runner
@@ -152,22 +159,11 @@ class TestTagsDeleteCLI:
         assert mock_delete.call_args.args[1] == 9
         assert mock_delete.call_args.kwargs["fallback_name"] is None
 
-    @patch("qualytics.cli.tags.delete_tag_by_id")
-    @patch("qualytics.cli.tags.find_tags_by_name")
-    @patch("qualytics.cli.tags.get_client")
-    def test_shared_name_asks_for_id(self, mock_gc, mock_find, mock_delete, cli_runner):
-        mock_gc.return_value = _mock_client()
-        mock_find.return_value = [{"id": 1, "name": "pii"}, {"id": 2, "name": "pii"}]
-        result = cli_runner.invoke(app, ["tags", "delete", "--name", "pii"])
-        assert result.exit_code == 1
-        assert "IDs 1, 2" in result.output
-        mock_delete.assert_not_called()
-
-    @patch("qualytics.cli.tags.find_tags_by_name")
+    @patch("qualytics.cli.tags.find_tag_by_name")
     @patch("qualytics.cli.tags.get_client")
     def test_unknown_name(self, mock_gc, mock_find, cli_runner):
         mock_gc.return_value = _mock_client()
-        mock_find.return_value = []
+        mock_find.return_value = None
         result = cli_runner.invoke(app, ["tags", "delete", "--name", "nope"])
         assert result.exit_code == 1
         assert "not found" in result.output
@@ -178,11 +174,11 @@ class TestTagsDeleteCLI:
         assert result.exit_code == 1
 
     @patch("qualytics.cli.tags.delete_tag_by_id")
-    @patch("qualytics.cli.tags.find_tags_by_name")
+    @patch("qualytics.cli.tags.find_tag_by_name")
     @patch("qualytics.cli.tags.get_client")
     def test_api_error_is_reported(self, mock_gc, mock_find, mock_delete, cli_runner):
         mock_gc.return_value = _mock_client()
-        mock_find.return_value = [{"id": 9, "name": "pii"}]
+        mock_find.return_value = {"id": 9, "name": "pii"}
         mock_delete.side_effect = NotFoundError(404, "Tag not found")
         result = cli_runner.invoke(app, ["tags", "delete", "--name", "pii"])
         assert result.exit_code == 1
