@@ -56,7 +56,7 @@ qualytics flows execute --id 42
 qualytics flows execute --id 42 --wait --timeout 600
 ```
 
-`execute` runs the flow whatever its trigger. With `--wait`, the CLI polls the run every `--poll-interval` seconds (default 5) and stops after `--timeout` seconds (default 1800). A run still going at the timeout exits 1 and prints the command to check it later.
+`execute` runs the flow whatever its trigger. A deactivated flow is refused (HTTP 403), and running, activating, deactivating or aborting a flow needs Editor on every datastore it touches, unless you are an Admin. With `--wait`, the CLI polls the run every `--poll-interval` seconds (default 5) and stops after `--timeout` seconds (default 1800). A run still going at the timeout exits 1 and prints the command to check it later.
 
 ## Flow runs
 

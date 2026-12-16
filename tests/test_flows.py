@@ -196,6 +196,13 @@ class TestRunFlow:
         ):
             assert run_flow(client, 7, wait=True, timeout=1) == (RUNNING, True)
 
+    def test_run_that_finishes_after_the_last_poll_is_not_a_timeout(self):
+        client = _client(post=RUNNING, get=SUCCESS)
+        with patch(
+            "qualytics.services.flows.wait_for_flow_execution", return_value=None
+        ):
+            assert run_flow(client, 7, wait=True, timeout=1) == (SUCCESS, False)
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # CLI
@@ -295,6 +302,13 @@ class TestFlowsCli:
         client.get.return_value = _mock_response({**SUCCESS, "result": "failure"})
         result = cli_runner.invoke(app, ["flows", "execute", "--id", "7", "--wait"])
         assert result.exit_code == 1
+
+    def test_execute_rejects_a_zero_poll_interval(self, cli_runner, client):
+        result = cli_runner.invoke(
+            app, ["flows", "execute", "--id", "7", "--wait", "--poll-interval", "0"]
+        )
+        assert result.exit_code == 2
+        client.post.assert_not_called()
 
 
 class TestExecutionsCli:

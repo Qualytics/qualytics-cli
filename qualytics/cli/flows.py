@@ -24,7 +24,9 @@ from .progress import status
 flows_app = typer.Typer(name="flows", help="List, run and manage flows")
 add_suggestion_callback(flows_app, "flows")
 
-executions_app = typer.Typer(name="executions", help="List and abort flow executions")
+executions_app = typer.Typer(
+    name="executions", help="List, get and abort flow executions"
+)
 add_suggestion_callback(executions_app, "flows executions")
 flows_app.add_typer(executions_app, name="executions")
 
@@ -194,6 +196,7 @@ def flows_execute(
     poll_interval: int = typer.Option(
         DEFAULT_POLL_INTERVAL,
         "--poll-interval",
+        min=1,
         help="Seconds between status checks with --wait",
     ),
     timeout: int = typer.Option(
@@ -245,7 +248,10 @@ def executions_list(
         help="Comma-separated results: success, failure, aborted, running",
     ),
     trigger_type: str | None = typer.Option(
-        None, "--trigger-type", help="Comma-separated trigger types"
+        None,
+        "--trigger-type",
+        help="Comma-separated trigger types: Anomaly, AnomalyStatusChange, "
+        "Manual, Operation, PartitionScan, Schedule",
     ),
     created: str | None = typer.Option(
         None, "--created", help="Only runs created on this date (YYYY-MM-DD)"

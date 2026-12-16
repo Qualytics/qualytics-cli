@@ -60,5 +60,7 @@ def run_flow(
         client, execution["id"], poll_interval=poll_interval, timeout=timeout
     )
     if finished is None:
-        return get_flow_execution(client, execution["id"]), True
+        # The run may have finished since the last poll: report what it is now.
+        latest = get_flow_execution(client, execution["id"])
+        return latest, not is_finished(latest)
     return finished, False
