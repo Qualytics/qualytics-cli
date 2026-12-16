@@ -228,6 +228,36 @@ class TestStripForExport:
             "ref_datastore_name": "crm",
         }
 
+    def test_keeps_impact_metrics_definition(self):
+        """Impact metrics (QUA-2395) survive export so promotion keeps them."""
+        metric = {
+            "id": "lost_revenue",
+            "name": "Lost revenue",
+            "pattern": "${{short}}",
+            "sql": "SELECT sum(amount) FROM failed_rows",
+            "guided": None,
+            "limit": {"max": 1000, "anomaly_additional_tags": ["revenue"]},
+        }
+        result = strip_for_export(_make_api_check(impact_metrics=[metric]))
+        assert result["impact_metrics"] == [
+            {
+                "id": "lost_revenue",
+                "name": "Lost revenue",
+                "pattern": "${{short}}",
+                "sql": "SELECT sum(amount) FROM failed_rows",
+                "limit": {"max": 1000, "anomaly_additional_tags": ["revenue"]},
+            }
+        ]
+        keys = list(result)
+        assert keys.index("properties") < keys.index("impact_metrics")
+        assert keys.index("impact_metrics") < keys.index("tags")
+
+    def test_omits_impact_metrics_when_unset(self):
+        assert "impact_metrics" not in strip_for_export(_make_api_check())
+        assert "impact_metrics" not in strip_for_export(
+            _make_api_check(impact_metrics=[])
+        )
+
     def test_resolves_aggregation_comparison_refs_to_names(self):
         check = _make_api_check(
             rule_type="aggregationComparison",
@@ -482,6 +512,23 @@ class TestPayloadBuilders:
             "customer_id"
         )
         assert _build_update_payload(check)["anomaly_message_field"] == ("customer_id")
+
+    def test_payloads_carry_impact_metrics(self):
+        metrics = [{"id": "m1", "name": "Rows", "sql": "SELECT count(*) FROM t"}]
+        check = _make_portable_check(impact_metrics=metrics)
+        assert _build_create_payload(check, 42)["impact_metrics"] == metrics
+        assert _build_update_payload(check)["impact_metrics"] == metrics
+
+    def test_update_without_impact_metrics_keeps_stored_ones(self):
+        """Left out of the PUT, the API keeps the check's stored metrics."""
+        assert "impact_metrics" not in _build_update_payload({"description": "x"})
+        assert "impact_metrics" not in _build_create_payload(
+            {"rule_type": "notNull"}, 1
+        )
+
+    def test_empty_impact_metrics_clears_them_on_update(self):
+        payload = _build_update_payload({"description": "x", "impact_metrics": []})
+        assert payload["impact_metrics"] is None
 
     def test_update_omits_anomaly_message_field_for_legacy_files(self):
         payload = _build_update_payload({"description": "Legacy check"})

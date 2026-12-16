@@ -54,6 +54,20 @@ def _parse_comma_list(value: str) -> list[str]:
     return [x.strip() for x in value.strip("[]").split(",") if x.strip()]
 
 
+def _parse_check_variables(values: list[str] | None) -> dict[str, str] | None:
+    """Turn repeated NAME=VALUE options into the scan's check_variables."""
+    if not values:
+        return None
+    variables: dict[str, str] = {}
+    for item in values:
+        name, sep, value = item.partition("=")
+        name = name.strip()
+        if not sep or not name:
+            raise ValueError(f"--check-variable expects NAME=VALUE, got '{item}'.")
+        variables[name] = value
+    return variables
+
+
 def _parse_int_list(value: str) -> list[int]:
     """Parse '1,2,3' or '[1,2,3]' into a list of ints."""
     return [int(x) for x in _parse_comma_list(value)]
@@ -300,18 +314,35 @@ def scan_operation(
         "--auto-resolve-passed-anomalies/--no-auto-resolve-passed-anomalies",
         help=(
             "Auto-resolve open anomalies whose fingerprint no longer fails. "
-            "Server default is on. Silently forced off for incremental scans."
+            "Server default is on. Silently forced off for incremental scans "
+            "and for scans with a starting threshold."
         ),
     ),
     greater_than_time: datetime | None = typer.Option(
         None,
         "--greater-than-time",
-        help="Incremental: only rows with field value greater than this time (YYYY-MM-DDTHH:MM:SS)",
+        help=(
+            "Starting threshold: only rows whose incremental field is greater "
+            "than this time (YYYY-MM-DDTHH:MM:SS). Applies to full and "
+            "incremental scans. Not with --greater-than-batch"
+        ),
     ),
     greater_than_batch: float | None = typer.Option(
         None,
         "--greater-than-batch",
-        help="Incremental: only rows with field value greater than this number",
+        help=(
+            "Starting threshold: only rows whose incremental field is greater "
+            "than this number. Applies to full and incremental scans. "
+            "Not with --greater-than-time"
+        ),
+    ),
+    check_variable: list[str] | None = typer.Option(
+        None,
+        "--check-variable",
+        help=(
+            "NAME=VALUE for a {{ NAME }} placeholder in check filters and "
+            "computed SQL; overrides the container's default. Repeatable"
+        ),
     ),
     background: bool = typer.Option(
         False,
@@ -366,6 +397,18 @@ def scan_operation(
             "the API.[/yellow]"
         )
 
+    if greater_than_time is not None and greater_than_batch is not None:
+        print(
+            "[bold red]--greater-than-time and --greater-than-batch are mutually "
+            "exclusive. Send one or the other.[/bold red]"
+        )
+        raise typer.Exit(code=1)
+    try:
+        variables = _parse_check_variables(check_variable)
+    except ValueError as e:
+        print(f"[bold red]{e}[/bold red]")
+        raise typer.Exit(code=1)
+
     names_list = _parse_comma_list(container_names) if container_names else None
     tags_list = _parse_comma_list(container_tags) if container_tags else None
     gt_time = (
@@ -389,6 +432,7 @@ def scan_operation(
         background=background,
         poll_interval=poll_interval,
         timeout=timeout,
+        check_variables=variables,
     )
 
 

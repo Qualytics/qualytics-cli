@@ -55,7 +55,7 @@ qualytics config import --input ./qualytics-config --dry-run
 | `config` | Export and import configuration as code |
 | `users` | List and view users |
 | `teams` | List and view teams |
-| `tags` | Manage tags (list, create, delete) |
+| `tags` | Manage tags (list, create, delete), including team tags |
 | `schedule` | Schedule recurring operations |
 | `mcp` | Start the MCP server for LLM integration |
 | `doctor` | Check CLI health, connectivity, and API compatibility |

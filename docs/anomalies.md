@@ -30,6 +30,10 @@ qualytics anomalies list --datastore-id 1 --source-enriched
 
 # Only anomalies whose source records were NOT enriched
 qualytics anomalies list --datastore-id 1 --no-source-enriched
+
+# Filter by impact level (low, medium, high, critical), most severe first
+qualytics anomalies list --datastore-id 1 --impact-level high,critical \
+  --sort-impact-level desc
 ```
 
 ## Inspecting an Anomaly

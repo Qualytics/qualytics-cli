@@ -13,6 +13,7 @@ from qualytics.api.datastores import (
     validate_connection,
     connect_enrichment,
     disconnect_enrichment,
+    update_default_settings,
 )
 from qualytics.services.datastores import (
     get_datastore_by,
@@ -336,6 +337,46 @@ class TestBuildUpdateDatastorePayload:
         assert payload["enrichment_source_record_limit"] == 100
 
 
+class TestEnrichmentAutoProfile:
+    """enrichment_auto_sync was renamed enrichment_auto_profile (QUA-2932)."""
+
+    def test_create_and_update_send_the_new_name(self):
+        create = build_create_datastore_payload(
+            name="n",
+            connection_id=1,
+            database="d",
+            schema="s",
+            enrichment_auto_profile=False,
+        )
+        update = build_update_datastore_payload(enrichment_auto_profile=True)
+        assert create["enrichment_auto_profile"] is False
+        assert update == {"enrichment_auto_profile": True}
+        assert "enrichment_auto_sync" not in create
+
+    def test_omitted_by_default(self):
+        create = build_create_datastore_payload(
+            name="n", connection_id=1, database="d", schema="s"
+        )
+        assert "enrichment_auto_profile" not in create
+
+
+class TestUpdateDefaultSettings:
+    def test_patches_default_settings(self):
+        client = _mock_client()
+        client.patch.return_value.json.return_value = {"updated": True}
+        update_default_settings(client, 3, {"one_record_anomaly_per_check": True})
+        client.patch.assert_called_once_with(
+            "datastores/3/default-settings",
+            json={"one_record_anomaly_per_check": True},
+            params=None,
+        )
+
+    def test_propagate_to_containers(self):
+        client = _mock_client()
+        update_default_settings(client, 3, {"x": True}, propagate=True)
+        assert client.patch.call_args.kwargs["params"] == {"propagate": "true"}
+
+
 # ══════════════════════════════════════════════════════════════════════════
 # 3. CLI COMMAND TESTS
 # ══════════════════════════════════════════════════════════════════════════
@@ -516,6 +557,62 @@ class TestDatastoresUpdateCLI:
         )
         assert result.exit_code == 1
         assert "must be one of" in result.output
+
+    @patch("qualytics.cli.datastores.update_default_settings")
+    @patch("qualytics.cli.datastores.update_datastore")
+    @patch("qualytics.cli.datastores.get_datastore")
+    @patch("qualytics.cli.datastores.get_client")
+    def test_one_record_anomaly_per_check_only_patches_defaults(
+        self, mock_gc, mock_get, mock_update, mock_defaults, cli_runner
+    ):
+        """The setting is a datastore default (QUA-3135), not a PUT field."""
+        mock_gc.return_value = _mock_client()
+        mock_defaults.return_value = {"one_record_anomaly_per_check": True}
+        result = cli_runner.invoke(
+            app,
+            [
+                "datastores",
+                "update",
+                "--id",
+                "1",
+                "--one-record-anomaly-per-check",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        mock_get.assert_not_called()
+        mock_update.assert_not_called()
+        assert mock_defaults.call_args.args[1:] == (
+            1,
+            {"one_record_anomaly_per_check": True},
+        )
+
+    @patch("qualytics.cli.datastores.update_default_settings")
+    @patch("qualytics.cli.datastores.update_datastore")
+    @patch("qualytics.cli.datastores.get_datastore")
+    @patch("qualytics.cli.datastores.get_client")
+    def test_update_with_put_and_defaults(
+        self, mock_gc, mock_get, mock_update, mock_defaults, cli_runner
+    ):
+        mock_gc.return_value = _mock_client()
+        mock_get.return_value = self._EXISTING_DS.copy()
+        mock_update.return_value = {"id": 1}
+        mock_defaults.return_value = {"one_record_anomaly_per_check": False}
+        result = cli_runner.invoke(
+            app,
+            [
+                "datastores",
+                "update",
+                "--id",
+                "1",
+                "--no-enrichment-auto-profile",
+                "--no-one-record-anomaly-per-check",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        assert mock_update.call_args.args[2]["enrichment_auto_profile"] is False
+        assert mock_defaults.call_args.args[2] == {
+            "one_record_anomaly_per_check": False
+        }
 
     @patch("qualytics.cli.datastores.get_client")
     def test_update_no_fields(self, mock_gc, cli_runner):

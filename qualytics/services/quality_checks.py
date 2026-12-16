@@ -63,6 +63,7 @@ _PORTABLE_FIELD_ORDER = [
     "filter",
     "anomaly_message_field",
     "properties",
+    "impact_metrics",
     "tags",
     "status",
     "additional_metadata",
@@ -132,7 +133,27 @@ def strip_for_export(
             if k not in ("from quality check id", "main datastore id"):
                 portable["additional_metadata"][k] = v
 
-    return portable
+    # Impact metrics travel with the check; left out when unset so exports of
+    # checks without them stay unchanged.
+    impact_metrics = [
+        _portable_impact_metric(metric)
+        for metric in check.get("impact_metrics") or []
+        if isinstance(metric, dict)
+    ]
+    if impact_metrics:
+        portable["impact_metrics"] = impact_metrics
+
+    return {key: portable[key] for key in _PORTABLE_FIELD_ORDER if key in portable}
+
+
+_IMPACT_METRIC_KEYS = ("id", "name", "pattern", "sql", "guided", "limit")
+
+
+def _portable_impact_metric(metric: dict) -> dict:
+    """Keep an impact metric's definition, dropping unset keys for a tidy YAML."""
+    return {
+        key: metric[key] for key in _IMPACT_METRIC_KEYS if metric.get(key) is not None
+    }
 
 
 # ── Directory-based export ────────────────────────────────────────────────
@@ -314,6 +335,8 @@ def _build_create_payload(check: dict, container_id: int) -> dict:
         payload["default_anomaly_assignee_id"] = assignee
     if "anomaly_message_field" in check:
         payload["anomaly_message_field"] = check["anomaly_message_field"]
+    if check.get("impact_metrics"):
+        payload["impact_metrics"] = check["impact_metrics"]
     return payload
 
 
@@ -337,6 +360,9 @@ def _build_update_payload(check: dict) -> dict:
         payload["default_anomaly_assignee_id"] = assignee
     if "anomaly_message_field" in check:
         payload["anomaly_message_field"] = check["anomaly_message_field"]
+    # Omitted, the API keeps the stored metrics; an explicit empty list clears them.
+    if "impact_metrics" in check:
+        payload["impact_metrics"] = check["impact_metrics"] or None
     return payload
 
 

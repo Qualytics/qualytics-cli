@@ -66,6 +66,18 @@ class TestListAnomalies:
         assert params["start_date"] == "2024-01-01"
         assert params["end_date"] == "2024-12-31"
 
+    def test_impact_level_filter_and_sort(self):
+        """Impact level replaced severity weight (QUA-3043); sort_weight is deprecated."""
+        client = _mock_client()
+        client.get.return_value.json.return_value = {"items": [], "total": 0}
+        list_anomalies(
+            client, impact_level=["high", "critical"], sort_impact_level="desc"
+        )
+        params = client.get.call_args.kwargs["params"]
+        assert params["impact_level"] == ["high", "critical"]
+        assert params["sort_impact_level"] == "desc"
+        assert "sort_weight" not in params
+
     def test_none_filters_excluded(self):
         client = _mock_client()
         client.get.return_value.json.return_value = {"items": [], "total": 0}
@@ -310,6 +322,57 @@ class TestAnomaliesListCLI:
         _, kwargs = mock_list.call_args
         assert kwargs["status"] == ["Active", "Resolved"]
         assert kwargs["archived"] == "include"
+
+    @patch("qualytics.cli.anomalies.list_all_anomalies")
+    @patch("qualytics.cli.anomalies.get_client")
+    def test_list_with_impact_level(self, mock_gc, mock_list, cli_runner):
+        mock_gc.return_value = _mock_client()
+        mock_list.return_value = []
+        result = cli_runner.invoke(
+            app,
+            [
+                "anomalies",
+                "list",
+                "--datastore-id",
+                "42",
+                "--impact-level",
+                "High,critical",
+                "--sort-impact-level",
+                "desc",
+            ],
+        )
+        assert result.exit_code == 0
+        _, kwargs = mock_list.call_args
+        assert kwargs["impact_level"] == ["high", "critical"]
+        assert kwargs["sort_impact_level"] == "desc"
+
+    @patch("qualytics.cli.anomalies.list_all_anomalies")
+    @patch("qualytics.cli.anomalies.get_client")
+    def test_list_rejects_unknown_impact_level(self, mock_gc, mock_list, cli_runner):
+        result = cli_runner.invoke(
+            app,
+            ["anomalies", "list", "--datastore-id", "42", "--impact-level", "severe"],
+        )
+        assert result.exit_code == 1
+        assert "Invalid impact level: severe" in result.output
+        mock_list.assert_not_called()
+
+    @patch("qualytics.cli.anomalies.list_all_anomalies")
+    @patch("qualytics.cli.anomalies.get_client")
+    def test_list_rejects_bad_sort_direction(self, mock_gc, mock_list, cli_runner):
+        result = cli_runner.invoke(
+            app,
+            [
+                "anomalies",
+                "list",
+                "--datastore-id",
+                "42",
+                "--sort-impact-level",
+                "up",
+            ],
+        )
+        assert result.exit_code == 1
+        mock_list.assert_not_called()
 
     @patch("qualytics.cli.anomalies.list_all_anomalies")
     @patch("qualytics.cli.anomalies.get_client")

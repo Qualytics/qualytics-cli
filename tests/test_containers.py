@@ -809,6 +809,31 @@ class TestContainersUpdateCLI:
         assert "updated successfully" in result.output
         mock_update.assert_called_once()
 
+    @patch("qualytics.cli.containers.update_container")
+    @patch("qualytics.cli.containers.get_container")
+    @patch("qualytics.cli.containers.get_client")
+    def test_update_one_record_anomaly_per_check(
+        self, mock_gc, mock_get, mock_update, cli_runner
+    ):
+        """Any container type takes the setting (QUA-3135)."""
+        mock_gc.return_value = _mock_client()
+        mock_get.return_value = {"id": 1, "container_type": "table"}
+        mock_update.return_value = {"id": 1}
+        result = cli_runner.invoke(
+            app,
+            [
+                "containers",
+                "update",
+                "--id",
+                "1",
+                "--no-one-record-anomaly-per-check",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        payload = mock_update.call_args.args[2]
+        assert payload["one_record_anomaly_per_check"] is False
+        assert payload["container_type"] == "table"
+
     @patch("qualytics.cli.containers.get_container")
     @patch("qualytics.cli.containers.get_client")
     def test_update_no_fields(self, mock_gc, mock_get, cli_runner):

@@ -116,3 +116,21 @@ def disconnect_enrichment(client: QualyticsClient, datastore_id: int) -> dict:
         return {"success": True, "message": "Enrichment disconnected successfully"}
 
     return response.json()
+
+
+def update_default_settings(
+    client: QualyticsClient,
+    datastore_id: int,
+    payload: dict,
+    *,
+    propagate: bool = False,
+) -> dict:
+    """Update a datastore's default settings; only the given keys change.
+
+    With ``propagate`` the boolean settings are also applied to every container.
+    """
+    params = {"propagate": "true"} if propagate else None
+    response = client.patch(
+        f"datastores/{datastore_id}/default-settings", json=payload, params=params
+    )
+    return response.json()

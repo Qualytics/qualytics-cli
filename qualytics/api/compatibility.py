@@ -56,6 +56,8 @@ KNOWN_API_OPERATIONS = frozenset(
         ("POST", "/api/global-tags"),
         ("GET", "/api/global-tags/{tag_name}"),
         ("DELETE", "/api/global-tags/{tag_name}"),
+        ("POST", "/api/global-tags/{tag_id}/delete"),
+        ("PATCH", "/api/datastores/{datastore_id}/default-settings"),
         ("GET", "/api/operations"),
         ("POST", "/api/operations/run"),
         ("GET", "/api/operations/{operation_id}"),
@@ -81,6 +83,8 @@ KNOWN_API_OPERATIONS = frozenset(
 OPTIONAL_API_OPERATIONS = frozenset(
     {
         ("GET", "/api/status"),
+        # Added in 2026.11.6; tags delete falls back to the name route before it.
+        ("POST", "/api/global-tags/{tag_id}/delete"),
         ("DELETE", "/api/computed-fields/{field_id}"),
         ("POST", "/api/datastores/connection"),
         ("POST", "/api/agent/chat"),
