@@ -9,7 +9,7 @@ from ..api.client import get_client, QualyticsAPIError
 from ..api.tags import (
     create_tag,
     delete_tag_by_id,
-    find_tags_by_name,
+    find_tag_by_name,
     get_tag,
     list_all_tags,
 )
@@ -129,7 +129,7 @@ def tags_create(
 def tags_delete(
     name: str | None = typer.Option(None, "--name", "-n", help="Tag name to delete"),
     tag_id: int | None = typer.Option(
-        None, "--id", help="Tag ID to delete (when names are shared or ambiguous)"
+        None, "--id", help="Tag ID to delete (works for any name)"
     ),
 ):
     """Delete a tag by name or ID."""
@@ -142,18 +142,11 @@ def tags_delete(
 
     try:
         if tag_id is None:
-            matches = find_tags_by_name(client, name)
-            if not matches:
+            tag = find_tag_by_name(client, name)
+            if tag is None:
                 print(f"[red]Tag '{name}' not found.[/red]")
                 raise typer.Exit(code=1)
-            if len(matches) > 1:
-                ids = ", ".join(str(tag.get("id")) for tag in matches)
-                print(
-                    f"[red]Several tags are named '{name}' (IDs {ids}). "
-                    "Delete one with --id.[/red]"
-                )
-                raise typer.Exit(code=1)
-            tag_id = matches[0]["id"]
+            tag_id = tag["id"]
         delete_tag_by_id(client, tag_id, fallback_name=name)
         print(f"[green]Tag '{label}' deleted successfully.[/green]")
     except QualyticsAPIError as e:
