@@ -52,6 +52,7 @@ qualytics config import --input ./qualytics-config --dry-run
 | `migrate` | Create checks and computed containers from a check sheet |
 | `anomalies` | View and manage detected anomalies |
 | `operations` | Trigger sync, profile, and scan operations |
+| `flows` | List, run, activate, and deactivate flows |
 | `config` | Export and import configuration as code |
 | `users` | List and view users |
 | `teams` | List and view teams |
@@ -75,6 +76,7 @@ Run `qualytics <command> --help` for full details on any command.
 | [dbt Migration](docs/dbt.md) | Converting a dbt manifest into quality checks |
 | [Check Sheet Migration](docs/migrate.md) | Bulk checks + computed containers from a normalized XLSX/CSV sheet |
 | [Anomalies](docs/anomalies.md) | Viewing and managing anomalies |
+| [Flows](docs/flows.md) | Listing, running, and monitoring flows |
 | [Computed Fields](docs/computed-fields.md) | User-defined computed fields in export/import |
 | [Computed Tables](docs/computed-tables.md) | Bulk import of computed tables from Excel/CSV |
 | [MCP Server](docs/mcp-server.md) | LLM integration with Claude Code, Cursor, etc. |

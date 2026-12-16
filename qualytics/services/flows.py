@@ -1,0 +1,64 @@
+"""Flow service functions: run a flow and wait for its execution to finish."""
+
+import time
+
+from ..api.client import QualyticsClient
+from ..api.flows import execute_flow, get_flow_execution
+
+DEFAULT_POLL_INTERVAL = 5  # seconds between polls
+DEFAULT_TIMEOUT = 1800  # 30 minutes max wait
+
+# A flow execution is finished once its result is one of these.
+FINISHED_RESULTS = frozenset({"success", "failure", "aborted"})
+
+
+def is_finished(execution: dict) -> bool:
+    """Whether a flow execution has a final result."""
+    return execution.get("result") in FINISHED_RESULTS
+
+
+def wait_for_flow_execution(
+    client: QualyticsClient,
+    execution_id: int,
+    poll_interval: int = DEFAULT_POLL_INTERVAL,
+    timeout: int = DEFAULT_TIMEOUT,
+    *,
+    sleep=time.sleep,
+    clock=time.monotonic,
+) -> dict | None:
+    """Poll a flow execution until it finishes.
+
+    Returns the finished execution, or None when *timeout* seconds pass first.
+    """
+    start = clock()
+    while True:
+        execution = get_flow_execution(client, execution_id)
+        if is_finished(execution):
+            return execution
+        if clock() - start >= timeout:
+            return None
+        sleep(poll_interval)
+
+
+def run_flow(
+    client: QualyticsClient,
+    flow_id: int,
+    *,
+    wait: bool = False,
+    poll_interval: int = DEFAULT_POLL_INTERVAL,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> tuple[dict, bool]:
+    """Execute a flow, optionally waiting for the run to finish.
+
+    Returns ``(execution, timed_out)``. Without *wait* the execution is the one
+    the API returned at start and ``timed_out`` is False.
+    """
+    execution = execute_flow(client, flow_id)
+    if not wait or is_finished(execution):
+        return execution, False
+    finished = wait_for_flow_execution(
+        client, execution["id"], poll_interval=poll_interval, timeout=timeout
+    )
+    if finished is None:
+        return get_flow_execution(client, execution["id"]), True
+    return finished, False

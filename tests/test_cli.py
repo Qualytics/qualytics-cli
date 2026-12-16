@@ -365,6 +365,20 @@ def test_tags_command_registered(cli_runner):
     assert "delete" in result.output.lower()
 
 
+def test_flows_command_registered(cli_runner):
+    """Test that the 'flows' command group is registered with its subcommands."""
+    result = cli_runner.invoke(app, ["flows", "--help"])
+    assert result.exit_code == 0
+    output = _strip_ansi(result.output).lower()
+    for command in ("list", "get", "activate", "deactivate", "execute", "executions"):
+        assert command in output
+    result = cli_runner.invoke(app, ["flows", "executions", "--help"])
+    assert result.exit_code == 0
+    output = _strip_ansi(result.output).lower()
+    for command in ("list", "get", "abort"):
+        assert command in output
+
+
 def test_deprecated_commands_removed(cli_runner):
     """Deprecated 'init' and 'show-config' root commands are no longer available."""
     result = cli_runner.invoke(app, ["show-config"])
