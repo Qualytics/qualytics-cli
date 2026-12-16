@@ -29,6 +29,7 @@ qualytics-cli/
 │   │   ├── containers.py     # Container API operations (CRUD + validate + field profiles)
 │   │   ├── connections.py    # Connection API operations (CRUD + test)
 │   │   ├── datastores.py     # Datastore API operations (CRUD + verify + enrichment)
+│   │   ├── flows.py          # Flow API operations (list, get, activate, execute, executions)
 │   │   ├── operations.py     # Operation API operations (run, get, list, abort)
 │   │   └── quality_checks.py # Quality checks API operations (CRUD + bulk)
 │   ├── cli/
@@ -40,6 +41,7 @@ qualytics-cli/
 │   │   ├── containers.py     # containers create/update/get/list/delete/validate/import/preview commands
 │   │   ├── datastores.py     # datastores create/update/get/list/delete/verify/enrichment commands
 │   │   ├── export_import.py  # config export/import (config-as-code)
+│   │   ├── flows.py          # flows list/get/activate/deactivate/execute + executions list/get/abort
 │   │   ├── operations.py     # operations sync/profile/scan/materialize/export/get/list/abort commands
 │   │   ├── mcp_cmd.py        # mcp serve CLI command
 │   │   ├── computed_tables.py # Internal helpers for computed table import and preview (used by containers.py)
@@ -53,6 +55,7 @@ qualytics-cli/
 │   │   ├── containers.py     # Container business logic (name resolution, payload building)
 │   │   ├── datastores.py     # Datastore lookup, payload building, name resolution
 │   │   ├── export_import.py  # Config-as-code export/import orchestration
+│   │   ├── flows.py          # Flow execution and polling
 │   │   └── operations.py     # Operation execution and polling
 │   └── utils/
 │       ├── validation.py     # URL normalization
@@ -215,6 +218,20 @@ ANOMALIES=$(qualytics anomalies list --datastore-id $DS --status Active --format
 COUNT=$(echo "$ANOMALIES" | python -c "import sys,json; print(len(json.load(sys.stdin)))")
 if [ "$COUNT" -gt "0" ]; then echo "FAIL: $COUNT active anomalies"; exit 1; fi
 ```
+
+### Flows (`api/flows.py`, `services/flows.py`, `cli/flows.py`)
+
+Read, run and switch flows on or off. Creating and editing flows stays in the UI and API: a flow names datastores, checks, teams and users by ID and carries notification secrets, so it has no portable YAML form yet.
+
+| Method | Endpoint | CLI command |
+|--------|----------|-------------|
+| GET | `/flows` | `flows list` (all pages; `--name`, `--search`, `--datastore-id`, `--trigger-type`, `--tag`, `--active`/`--deactivated`, `--system-managed`/`--user-managed`) |
+| GET | `/flows/{id}` | `flows get --id` |
+| PATCH | `/flows/{id}/deactivated` | `flows activate --id` / `flows deactivate --id` |
+| POST | `/flows/{id}/execute` | `flows execute --id` (`--wait` polls the run and exits 1 unless it succeeds) |
+| GET | `/flows/executions` | `flows executions list` (one page, newest first; `--flow-id`, `--result`, `--trigger-type`, `--created`, `--page`, `--size`) |
+| GET | `/flows/executions/{id}` | `flows executions get --id` |
+| POST | `/flows/executions/{id}/abort` | `flows executions abort --id` |
 
 ### Connections (`api/connections.py`, `services/connections.py`, `cli/connections.py`)
 
@@ -424,6 +441,7 @@ JWT tokens are validated for expiration before each operation. Expired tokens pr
 | `connections` | `create`, `update`, `get`, `list`, `delete`, `test` | Connection CRUD with secrets management + connectivity testing |
 | `containers` | `create`, `update`, `get`, `list`, `delete`, `validate`, `import`, `preview` | Container CRUD + validation + bulk import |
 | `datastores` | `create`, `update`, `get`, `list`, `delete`, `verify`, `enrichment` | Datastore CRUD + connection verification + enrichment linking |
+| `flows` | `list`, `get`, `activate`, `deactivate`, `execute`, `executions list/get/abort` | Flow listing, manual runs, activation, and run monitoring |
 | `operations` | `sync`, `profile`, `scan`, `materialize`, `export`, `get`, `list`, `abort` | Operation lifecycle (trigger, monitor, abort) |
 | `mcp` | `serve` | MCP server for Claude Code, Cursor, and other LLM tools |
 | `schedule` | `export-metadata` | Cron-based export scheduling |
