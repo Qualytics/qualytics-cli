@@ -182,7 +182,7 @@ checks/
 
 **Stable UID:** Each exported check contains `_qualytics_check_uid` in `additional_metadata`, computed as `{container}__{rule_type}__{sorted_fields}`. This enables upsert on import — matching UIDs update existing checks, new UIDs create new checks.
 
-**Portable fields:** `rule_type`, `description`, `container` (by name), `fields` (by name), `coverage`, `filter`, `properties`, `tags` (by name), `status`, `additional_metadata`. Environment-specific fields (IDs, timestamps, anomaly counts) are stripped on export.
+**Portable fields:** `rule_type`, `description`, `container` (by name), `fields` (by name), `coverage`, `filter`, `anomaly_message_field`, `properties`, `impact_metrics` (only when set), `tags` (by name), `status`, `additional_metadata`. On update, a file without `impact_metrics` keeps the target's stored metrics. Environment-specific fields (IDs, timestamps, anomaly counts) are stripped on export.
 
 **Multi-datastore import:** `checks import --datastore-id 1 --datastore-id 2` processes each datastore independently, resolving container names to IDs within each target.
 
@@ -196,7 +196,7 @@ Anomaly CRUD for CI/CD gating and status management. Anomalies are created by fa
 - **Hard delete** (via `delete` command → DELETE with `archive=false`): permanent removal
 
 **API functions:**
-- `list_anomalies()` — GET /anomalies with 14+ filter params (datastore, container, quality_check, status, anomaly_type, tag, rule_type, start_date, end_date, timeframe, archived, sort_created, sort_weight)
+- `list_anomalies()` — GET /anomalies with 14+ filter params (datastore, container, quality_check, status, anomaly_type, tag, rule_type, start_date, end_date, timeframe, archived, sort_created, sort_impact_level, impact_level)
 - `list_all_anomalies()` — auto-paginate across all pages
 - `get_anomaly()` — GET /anomalies/{id}
 - `update_anomaly()` — PUT /anomalies/{id} (single, open statuses only)
@@ -206,7 +206,7 @@ Anomaly CRUD for CI/CD gating and status management. Anomalies are created by fa
 
 **CLI commands:**
 - `get` — single anomaly by `--id`
-- `list` — filterable by `--datastore-id`, `--container`, `--check-id`, `--status`, `--type`, `--tag`, `--start-date`, `--end-date`
+- `list` — filterable by `--datastore-id`, `--container`, `--check-id`, `--status`, `--type`, `--tag`, `--start-date`, `--end-date`, `--impact-level`; `--sort-impact-level asc|desc`
 - `update` — single (`--id`) or bulk (`--ids`), validates open statuses only
 - `archive` — single or bulk soft-delete with status (default: `Resolved`)
 - `delete` — single or bulk hard-delete
@@ -417,7 +417,9 @@ MCP layer (fastmcp)  ─────────┘
 
 | File | Purpose |
 |------|---------|
-| `config.yaml` | URL, token, ssl_verify (auto-migrated from legacy `config.json`) |
+| `config.yaml` | URL, token, ssl_verify (auto-migrated from legacy `config.json`). Written owner-only (0600) by `write_private_file` |
+| `schedule-auth-header-<server>` / `schedule-token-<server>` | Token read at run time by `schedule export-metadata` jobs (cron / PowerShell), owner-only, one file per server URL (`<server>` is a hash of it); the crontab and scripts never hold the token |
+| `schedule-operation.txt` | Record of crontab entries the CLI added (owner-only) |
 | `data_checks.yaml` | Default checks export location |
 | `data_checks_template.yaml` | Default templates export location |
 | `errors-{date}.log` | Import operation errors |
@@ -427,6 +429,12 @@ MCP layer (fastmcp)  ─────────┘
 ### Token Validation
 
 JWT tokens are validated for expiration before each operation. Expired tokens produce a warning and exit.
+
+### Handling secrets
+
+- Write anything holding a token with `config.write_private_file` (0600 file, 0700 new folder).
+- Never put a token or password in a process argument: other local users can read arguments with `ps`. `schedule` uses `curl --header @file`; `generate-driver` passes the database password to the Java probe in `QUALYTICS_PROBE_PASSWORD`.
+- `auth login` / `auth init` warn when the URL is `http://` to a non-local host; `mcp serve --transport streamable-http` warns when bound off loopback.
 
 ---
 
@@ -444,7 +452,7 @@ JWT tokens are validated for expiration before each operation. Expired tokens pr
 | `flows` | `list`, `get`, `activate`, `deactivate`, `execute`, `executions list/get/abort` | Flow listing, manual runs, activation, and run monitoring |
 | `operations` | `sync`, `profile`, `scan`, `materialize`, `export`, `get`, `list`, `abort` | Operation lifecycle (trigger, monitor, abort) |
 | `mcp` | `serve` | MCP server for Claude Code, Cursor, and other LLM tools |
-| `schedule` | `export-metadata` | Cron-based export scheduling |
+| `schedule` | `export-metadata` | Cron (Linux, macOS) or PowerShell (Windows) export scheduling |
 | ~~`init`~~ | — | **Deprecated** → `auth init` |
 | ~~`show-config`~~ | — | **Deprecated** → `auth status` |
 
@@ -544,6 +552,8 @@ uv run pytest --cov --cov-report=term-missing  # With coverage
 | `test_operations.py` | API layer (run, get, list, list_all, abort), service layer (polling, multi-datastore, background mode, payload construction), CLI commands (sync, profile, scan, materialize, export, get, list, abort), validation |
 | `test_quality_checks.py` | API layer (endpoints, params, pagination), CLI commands (all 9), service import (upsert, dry-run, multi-datastore), promotion workflow, edge cases |
 | `test_serialization.py` | Format detection, YAML/JSON load/dump, datetime preservation, display formatting |
+| `test_tags.py` | Tag API (name quoting, name lookup, delete by ID with name-route fallback), CLI create (team tags) and delete |
+| `test_schedule.py` | schedule export-metadata: crontab merge keeps other jobs and replaces the same export, token kept out of crontab/scripts, owner-only files, Windows scripts, unsupported OS |
 | `test_sql_aliases.py` | containers import auto-alias: outer SELECT detection, which items get `expr_N`, queries left unchanged, import payload |
 
 ### Conventions
@@ -668,6 +678,10 @@ uv version --short                   # Show current version
 | POST | `/datastores/{id}/connection` | Verify datastore connection |
 | POST | `/datastores/connection` | Validate connection pre-creation |
 | PATCH | `/datastores/{id}/enrichment/{eid}` | Link enrichment datastore |
+| PATCH | `/datastores/{id}/default-settings` | Scan defaults (`one_record_anomaly_per_check`; a change reaches every container) |
+| GET | `/global-tags` | List tags (global plus the caller's team tags) |
+| POST | `/global-tags` | Create a tag (`team_id` for a team tag) |
+| POST | `/global-tags/{id}/delete` | Delete a tag by ID (2026.11.6+; falls back to `DELETE /global-tags/{name}`) |
 | DELETE | `/datastores/{id}/enrichment` | Unlink enrichment datastore |
 | POST | `/export/check-templates` | Export templates to enrichment |
 

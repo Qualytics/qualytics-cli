@@ -75,6 +75,7 @@ def build_create_datastore_payload(
     trigger_sync: bool = True,
     database: str,
     schema: str,
+    enrichment_auto_profile: bool | None = None,
 ) -> dict:
     """Build a payload for creating a datastore."""
     payload: dict = {
@@ -95,6 +96,8 @@ def build_create_datastore_payload(
         payload["enrichment_source_record_limit"] = int(enrichment_source_record_limit)
     if high_count_rollup_threshold is not None:
         payload["high_count_rollup_threshold"] = int(high_count_rollup_threshold)
+    if enrichment_auto_profile is not None:
+        payload["enrichment_auto_profile"] = enrichment_auto_profile
 
     return payload
 
@@ -142,6 +145,7 @@ def build_update_datastore_payload(
     enrichment_source_record_limit: int | None = None,
     enrichment_remediation_strategy: str | None = None,
     high_count_rollup_threshold: int | None = None,
+    enrichment_auto_profile: bool | None = None,
 ) -> dict:
     """Build a payload for updating a datastore (partial update)."""
     payload: dict = {}
@@ -168,5 +172,7 @@ def build_update_datastore_payload(
         payload["enrichment_remediation_strategy"] = enrichment_remediation_strategy
     if high_count_rollup_threshold is not None:
         payload["high_count_rollup_threshold"] = int(high_count_rollup_threshold)
+    if enrichment_auto_profile is not None:
+        payload["enrichment_auto_profile"] = enrichment_auto_profile
 
     return payload

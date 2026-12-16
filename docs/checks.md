@@ -139,6 +139,8 @@ Import uses **upsert** logic:
 - **Match found** -- update the existing check
 - **No match** -- create a new check
 - Container names are resolved to IDs within each target datastore
+- `impact_metrics` travel with the check; a file without them leaves the
+  target's metrics unchanged, and `impact_metrics: []` clears them
 
 For full config-as-code workflows including connections, datastores, and computed fields, see [Export/Import](export-import.md).
 

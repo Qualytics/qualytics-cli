@@ -24,6 +24,7 @@ add_suggestion_callback(anomalies_app, "anomalies")
 # Valid statuses for update (open) and archive
 _OPEN_STATUSES = {"Active", "Acknowledged"}
 _ARCHIVE_STATUSES = {"Resolved", "Invalid", "Duplicate", "Discarded"}
+_IMPACT_LEVELS = ("low", "medium", "high", "critical")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────
@@ -84,11 +85,35 @@ def anomalies_list(
         "--source-enriched/--no-source-enriched",
         help="Filter by source-record enrichment status (omit flag for no filter)",
     ),
+    impact_level: str | None = typer.Option(
+        None,
+        "--impact-level",
+        help="Comma-separated impact levels: low, medium, high, critical",
+    ),
+    sort_impact_level: str | None = typer.Option(
+        None,
+        "--sort-impact-level",
+        help="Sort by impact level: asc or desc",
+    ),
     fmt: OutputFormat = typer.Option(
         OutputFormat.YAML, "--format", help="Output format: yaml or json"
     ),
 ):
     """List anomalies for a datastore."""
+    levels = None
+    if impact_level:
+        levels = [level.lower() for level in _parse_comma_list(impact_level)]
+        unknown = [level for level in levels if level not in _IMPACT_LEVELS]
+        if unknown:
+            print(
+                f"[red]Invalid impact level: {', '.join(unknown)}. "
+                f"Use {', '.join(_IMPACT_LEVELS)}.[/red]"
+            )
+            raise typer.Exit(code=1)
+    if sort_impact_level is not None and sort_impact_level not in ("asc", "desc"):
+        print("[red]--sort-impact-level must be asc or desc.[/red]")
+        raise typer.Exit(code=1)
+
     client = get_client()
 
     # Handle archived as a special status
@@ -123,6 +148,8 @@ def anomalies_list(
             end_date=end_date,
             archived=archived,
             source_enriched=source_enriched,
+            impact_level=levels,
+            sort_impact_level=sort_impact_level,
         )
 
     err_console.print(f"[green]Found {len(all_anomalies)} anomalies.[/green]")

@@ -652,6 +652,51 @@ class TestApplyLlmSuggestions:
 # ---------------------------------------------------------------------------
 
 
+class TestProbePasswordStaysOffTheCommandLine:
+    """Other local users can read process arguments with `ps`, not the environment."""
+
+    def _run(self, monkeypatch, password):
+        import subprocess
+
+        from qualytics.cli import generate_driver as gd
+
+        seen = {}
+
+        def fake_run(cmd, **kwargs):
+            seen["cmd"], seen["env"] = cmd, kwargs.get("env")
+            return subprocess.CompletedProcess(cmd, 0, '{"ok": true}', "")
+
+        monkeypatch.setenv("QUALYTICS_PROBE_PASSWORD", "leftover-from-parent")
+        monkeypatch.setattr(gd, "_compile_probe", lambda tmpdir: tmpdir)
+        monkeypatch.setattr(gd, "_require_java_tool", lambda name: name)
+        monkeypatch.setattr(gd.subprocess, "run", fake_run)
+        out = gd._run_probe(
+            jar_path="driver.jar",
+            jdbc_url="jdbc:x://h/db",
+            user="u",
+            password=password,
+            properties=["ssl=true"],
+        )
+        assert out == {"ok": True}
+        return seen
+
+    def test_password_goes_in_the_environment(self, monkeypatch):
+        seen = self._run(monkeypatch, "s3cret!")
+        assert "s3cret!" not in seen["cmd"]
+        assert seen["cmd"][-2:] == ["null", "ssl=true"]
+        assert seen["env"]["QUALYTICS_PROBE_PASSWORD"] == "s3cret!"
+
+    def test_no_password_sends_none(self, monkeypatch):
+        seen = self._run(monkeypatch, None)
+        assert "QUALYTICS_PROBE_PASSWORD" not in seen["env"]
+
+    def test_probe_source_reads_the_environment(self):
+        from qualytics.cli.generate_driver import _PROBE_JAVA_SOURCE
+
+        assert 'System.getenv("QUALYTICS_PROBE_PASSWORD")' in _PROBE_JAVA_SOURCE
+        assert "args[3]" not in _PROBE_JAVA_SOURCE.split("String pass")[1].split(";")[0]
+
+
 class TestEnumValuesMatchDataplane:
     """Verify every enum value emitted by _build_yaml uses exact dataplane values."""
 

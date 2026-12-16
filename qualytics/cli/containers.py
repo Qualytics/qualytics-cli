@@ -206,6 +206,14 @@ def containers_update(
         None, "--description", "-d", help="New description"
     ),
     tags: str | None = typer.Option(None, "--tags", help="Comma-separated tags"),
+    one_record_anomaly_per_check: bool | None = typer.Option(
+        None,
+        "--one-record-anomaly-per-check/--no-one-record-anomaly-per-check",
+        help=(
+            "A record failing several checks gets one anomaly per failed check "
+            "instead of one listing every check"
+        ),
+    ),
     force_drop_fields: bool = typer.Option(
         False,
         "--force-drop-fields",
@@ -236,6 +244,8 @@ def containers_update(
         changes["description"] = description
     if tags is not None:
         changes["tags"] = _parse_comma_list(tags)
+    if one_record_anomaly_per_check is not None:
+        changes["one_record_anomaly_per_check"] = one_record_anomaly_per_check
 
     if not changes:
         err_console.print(

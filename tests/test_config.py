@@ -1,6 +1,9 @@
 """Tests for configuration management."""
 
 import json
+import os
+import stat
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +14,7 @@ from qualytics.config import (
     save_config,
     load_config,
     is_token_valid,
+    write_private_file,
 )
 
 
@@ -52,6 +56,63 @@ class TestSaveConfig:
             save_config({"url": "new"})
         data = yaml.safe_load(config_path.read_text())
         assert data["url"] == "new"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+    def test_save_config_is_owner_only(self, tmp_path):
+        config_path = tmp_path / "home" / "config.yaml"
+        with patch("qualytics.config.CONFIG_PATH", str(config_path)):
+            save_config({"url": "https://example.com/api", "token": "secret"})
+        assert stat.S_IMODE(os.stat(config_path).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(config_path.parent).st_mode) == 0o700
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+    def test_save_config_tightens_an_older_readable_file(self, tmp_path):
+        config_path = tmp_path / "config.yaml"
+        config_path.write_text("token: old\n")
+        os.chmod(config_path, 0o644)
+        with patch("qualytics.config.CONFIG_PATH", str(config_path)):
+            save_config({"url": "https://example.com/api", "token": "new"})
+        assert stat.S_IMODE(os.stat(config_path).st_mode) == 0o600
+        assert yaml.safe_load(config_path.read_text())["token"] == "new"
+
+
+class TestWritePrivateFile:
+    """Token files are swapped in whole, so a reader never sees a partial one."""
+
+    def test_a_reader_keeps_the_old_complete_file(self, tmp_path):
+        path = tmp_path / "schedule-auth-header"
+        write_private_file(str(path), "Authorization: Bearer old\n")
+        with open(path) as reader:
+            write_private_file(str(path), "Authorization: Bearer new\n")
+            assert reader.read() == "Authorization: Bearer old\n"
+        assert path.read_text() == "Authorization: Bearer new\n"
+
+    def test_leaves_no_temporary_files(self, tmp_path):
+        path = tmp_path / "token"
+        write_private_file(str(path), "a")
+        write_private_file(str(path), "b")
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["token"]
+
+    def test_a_failed_write_keeps_the_old_file(self, tmp_path):
+        path = tmp_path / "token"
+        write_private_file(str(path), "old")
+        with patch("qualytics.config.os.replace", side_effect=OSError("disk full")):
+            with pytest.raises(OSError):
+                write_private_file(str(path), "new")
+        assert path.read_text() == "old"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["token"]
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlinks")
+    def test_writes_through_a_symlink(self, tmp_path):
+        real = tmp_path / "dotfiles" / "config.yaml"
+        real.parent.mkdir()
+        real.write_text("old")
+        link = tmp_path / "config.yaml"
+        link.symlink_to(real)
+        write_private_file(str(link), "new")
+        assert link.is_symlink()
+        assert real.read_text() == "new"
+        assert stat.S_IMODE(os.stat(real).st_mode) == 0o600
 
 
 class TestLoadConfig:

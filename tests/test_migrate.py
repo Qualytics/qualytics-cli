@@ -375,6 +375,20 @@ class TestConvertChecks:
         )
         assert any("takes a single field" in m for m in _errors(plan))
 
+    def test_multi_field_rules_accept_several_fields(self):
+        """anyNotNull takes several fields per controlplane's spec."""
+        plan = convert_sheet(
+            [
+                _row(
+                    check_id="m",
+                    rule_type="anyNotNull",
+                    container="t",
+                    fields="a, b",
+                )
+            ]
+        )
+        assert not any("takes a single field" in m for m in _errors(plan))
+
     def test_duplicate_check_id(self):
         rows = [
             _row(2, check_id="100", rule_type="notNull", container="t", fields="a"),

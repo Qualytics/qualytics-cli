@@ -12,6 +12,7 @@ from ..api.datastores import (
     get_datastore,
     list_all_datastores,
     update_datastore,
+    update_default_settings,
     verify_connection,
 )
 from ..config import ConfigError
@@ -30,6 +31,11 @@ from .progress import status
 
 datastores_app = typer.Typer(name="datastores", help="Manage datastores")
 add_suggestion_callback(datastores_app, "datastores")
+
+_AUTO_PROFILE_HELP = (
+    "Profile the tables Qualytics writes to this datastore's enrichment "
+    "destination after each write"
+)
 
 _VALID_REMEDIATION = {"none", "append", "overwrite"}
 
@@ -94,6 +100,11 @@ def datastores_create(
         "--trigger-sync/--no-trigger-sync",
         help="Whether to trigger sync. Default is TRUE",
     ),
+    enrichment_auto_profile: bool | None = typer.Option(
+        None,
+        "--enrichment-auto-profile/--no-enrichment-auto-profile",
+        help=_AUTO_PROFILE_HELP,
+    ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print payload only; no HTTP"
     ),
@@ -150,6 +161,7 @@ def datastores_create(
             trigger_sync=trigger_sync,
             database=database,
             schema=schema,
+            enrichment_auto_profile=enrichment_auto_profile,
         )
 
         err_console.print(
@@ -225,6 +237,20 @@ def datastores_update(
     high_count_rollup_threshold: int | None = typer.Option(
         None, "--high-count-rollup-threshold", min=1
     ),
+    enrichment_auto_profile: bool | None = typer.Option(
+        None,
+        "--enrichment-auto-profile/--no-enrichment-auto-profile",
+        help=_AUTO_PROFILE_HELP,
+    ),
+    one_record_anomaly_per_check: bool | None = typer.Option(
+        None,
+        "--one-record-anomaly-per-check/--no-one-record-anomaly-per-check",
+        help=(
+            "Scan default: a record failing several checks gets one anomaly per "
+            "failed check instead of one listing every check. A change is also "
+            "written to every container in the datastore"
+        ),
+    ),
     fmt: OutputFormat = typer.Option(
         OutputFormat.YAML, "--format", "-f", help="Output format: yaml or json"
     ),
@@ -251,9 +277,16 @@ def datastores_update(
         enrichment_source_record_limit=enrichment_source_record_limit,
         enrichment_remediation_strategy=enrichment_remediation_strategy,
         high_count_rollup_threshold=high_count_rollup_threshold,
+        enrichment_auto_profile=enrichment_auto_profile,
     )
+    # Scan defaults live on their own endpoint, not on the datastore PUT. The
+    # server writes a changed one_record_anomaly_per_check to every container
+    # whatever `propagate` says (QUA-3135), so no propagate flag is offered.
+    defaults: dict = {}
+    if one_record_anomaly_per_check is not None:
+        defaults["one_record_anomaly_per_check"] = one_record_anomaly_per_check
 
-    if not payload:
+    if not payload and not defaults:
         err_console.print(
             "[yellow]No fields to update. Provide at least one option.[/yellow]"
         )
@@ -261,13 +294,29 @@ def datastores_update(
 
     client = get_client()
 
-    with status("[bold cyan]Fetching current datastore...[/bold cyan]"):
-        current = get_datastore(client, datastore_id)
+    result = None
+    if payload:
+        with status("[bold cyan]Fetching current datastore...[/bold cyan]"):
+            current = get_datastore(client, datastore_id)
 
-    # PUT requires a full payload — merge user changes on top of current state
-    full_payload = {**flatten_datastore_for_put(current), **payload}
+        # PUT requires a full payload — merge user changes on top of current state
+        full_payload = {**flatten_datastore_for_put(current), **payload}
+        result = update_datastore(client, datastore_id, full_payload)
 
-    result = update_datastore(client, datastore_id, full_payload)
+    if defaults:
+        try:
+            settings = update_default_settings(client, datastore_id, defaults)
+        except QualyticsAPIError as e:
+            if result is None:
+                raise
+            # The PUT above is already applied: say so instead of a bare error.
+            err_console.print(
+                f"[red]Datastore {datastore_id} fields were updated, but changing "
+                f"its default settings failed: {e.message}[/red]"
+            )
+            raise typer.Exit(code=1)
+        result = {**result, "default_settings": settings} if result else settings
+
     err_console.print(f"[green]Datastore {datastore_id} updated successfully.[/green]")
     typer.echo(format_for_display(result, fmt))
 

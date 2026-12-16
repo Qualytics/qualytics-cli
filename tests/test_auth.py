@@ -8,6 +8,7 @@ from unittest.mock import patch
 import re
 
 import jwt
+import pytest
 from typer.testing import CliRunner
 
 from qualytics.cli.auth import _create_callback_server
@@ -97,6 +98,29 @@ class TestCallbackServer:
         server.server_close()
 
         assert result["error"] == "access_denied"
+
+    def test_error_text_is_escaped_in_the_page(self):
+        state = "test-state"
+        result: dict = {}
+        server = _create_callback_server(state, result)
+        _, port = server.server_address
+        thread = threading.Thread(target=server.handle_request, daemon=True)
+        thread.start()
+
+        url = (
+            f"http://127.0.0.1:{port}/callback?state={state}"
+            "&error=%3Cscript%3Ealert(1)%3C/script%3E"
+        )
+        body = ""
+        try:
+            urllib.request.urlopen(url)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode()
+        thread.join(timeout=5)
+        server.server_close()
+
+        assert "<script>alert(1)" not in body
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in body
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
@@ -446,3 +470,27 @@ class TestDeprecatedCommandsRemoved:
         """The deprecated 'show-config' root command is no longer available."""
         result = runner.invoke(app, ["show-config"])
         assert result.exit_code != 0
+
+
+class TestPlainHttpWarning:
+    """The token is sent unencrypted over http:// to anything but a local server."""
+
+    @pytest.mark.parametrize(
+        ("url", "warned"),
+        [
+            ("http://qualytics.example.com", True),
+            ("https://qualytics.example.com", False),
+            ("qualytics.example.com", False),
+            ("http://localhost:8000", False),
+            ("http://127.0.0.1:8000", False),
+            ("http://api.localhost:8000", False),
+        ],
+    )
+    @patch("qualytics.cli.auth.save_config")
+    @patch("qualytics.cli.auth.is_token_valid", return_value="valid-token")
+    def test_init_warns_only_for_remote_http(self, mock_valid, mock_save, url, warned):
+        result = runner.invoke(app, ["auth", "init", "--url", url, "--token", "t"])
+        assert result.exit_code == 0
+        assert ("unencrypted" in result.output) is warned
+        # A warning, so it goes to stderr and never into captured stdout.
+        assert "unencrypted" not in result.stdout

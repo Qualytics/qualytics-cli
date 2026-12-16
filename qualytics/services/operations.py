@@ -289,6 +289,7 @@ def run_scan(
     auto_resolve_passed_anomalies: bool | None = None,
     poll_interval: int = DEFAULT_POLL_INTERVAL,
     timeout: int = DEFAULT_TIMEOUT,
+    check_variables: dict[str, str] | None = None,
 ):
     """Run scan operation for specified datastores."""
 
@@ -312,6 +313,8 @@ def run_scan(
             payload["container_names"] = container_names
         if container_tags:
             payload["container_tags"] = container_tags
+        if check_variables:
+            payload["check_variables"] = check_variables
         return payload
 
     _run_for_datastores(

@@ -1,5 +1,6 @@
 """CLI commands for authentication and configuration."""
 
+import html
 import platform
 import secrets
 import threading
@@ -16,12 +17,30 @@ from ..config import is_token_valid, load_config, save_config, CONFIG_PATH
 from ..utils import validate_and_format_url
 
 from . import add_suggestion_callback
+from .output import err_console
 from .progress import status
 
 auth_app = typer.Typer(name="auth", help="Authenticate with Qualytics")
 add_suggestion_callback(auth_app, "auth")
 
 _DEFAULT_TIMEOUT = 120
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _warn_if_plain_http(base_url: str) -> None:
+    """Warn when the token would travel unencrypted to a non-local server."""
+    parsed = urlparse(base_url)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "http"
+        or host in _LOOPBACK_HOSTS
+        or host.endswith(".localhost")
+    ):
+        return
+    err_console.print(
+        f"[bold yellow]{host} is reached over http://, so your token is sent "
+        "unencrypted. Use https:// unless this is a trusted local server.[/bold yellow]"
+    )
 
 
 @auth_app.command("login")
@@ -45,6 +64,7 @@ def auth_login(
 ):
     """Authenticate via browser (opens a login page, receives a token callback)."""
     base_url = validate_and_format_url(url)
+    _warn_if_plain_http(base_url)
     state = secrets.token_urlsafe(32)
 
     # Start local callback server on an OS-assigned port
@@ -218,6 +238,7 @@ def auth_init(
 ):
     """Initialize Qualytics CLI configuration with a URL and token."""
     url = validate_and_format_url(url)
+    _warn_if_plain_http(url)
 
     config = {"url": url, "token": token, "ssl_verify": not no_verify_ssl}
 
@@ -269,12 +290,12 @@ def _create_callback_server(state: str, result: dict) -> HTTPServer:
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             # Use history.replaceState to strip token from URL bar
-            html = (
-                f"<html><body><p>{message}</p>"
+            page = (
+                f"<html><body><p>{html.escape(message)}</p>"
                 "<script>history.replaceState(null, '', '/callback?done=1');</script>"
                 "</body></html>"
             )
-            self.wfile.write(html.encode())
+            self.wfile.write(page.encode())
 
         def log_message(self, format, *args):
             # Suppress HTTP logs to avoid printing token to terminal

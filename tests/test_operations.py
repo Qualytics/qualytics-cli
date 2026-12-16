@@ -367,6 +367,27 @@ class TestRunForDatastores:
 
     @patch("qualytics.services.operations.run_operation")
     @patch("qualytics.services.operations.wait_for_operation")
+    def test_scan_sends_check_variables_only_when_given(self, mock_wait, mock_run):
+        mock_run.return_value = {"id": 301}
+        mock_wait.return_value = {"result": "success", "message": None}
+
+        from qualytics.services.operations import run_scan
+
+        args = ([42], None, None, None, None, None, None, None, None, False)
+        run_scan(_mock_client(), *args, poll_interval=1, timeout=10)
+        assert "check_variables" not in mock_run.call_args.args[1]
+
+        run_scan(
+            _mock_client(),
+            *args,
+            poll_interval=1,
+            timeout=10,
+            check_variables={"region": "EU"},
+        )
+        assert mock_run.call_args.args[1]["check_variables"] == {"region": "EU"}
+
+    @patch("qualytics.services.operations.run_operation")
+    @patch("qualytics.services.operations.wait_for_operation")
     def test_scan_accepts_legacy_none_without_sending_it(self, mock_wait, mock_run):
         mock_run.return_value = {"id": 300}
         mock_wait.return_value = {"result": "success", "message": None}
@@ -806,6 +827,90 @@ class TestOperationsScanCLI:
         )
         assert result.exit_code == 0
         assert mock_run.call_args.kwargs["auto_resolve_passed_anomalies"] is False
+
+    @patch("qualytics.cli.operations.get_client")
+    @patch("qualytics.cli.operations.run_scan")
+    def test_scan_check_variables(self, mock_run, mock_get_client, cli_runner):
+        mock_get_client.return_value = _mock_client()
+        result = cli_runner.invoke(
+            app,
+            [
+                "operations",
+                "scan",
+                "--datastore-id",
+                "42",
+                "--check-variable",
+                "region=EU",
+                "--check-variable",
+                "cutoff=a=b",
+                "--background",
+            ],
+        )
+        assert result.exit_code == 0
+        assert mock_run.call_args.kwargs["check_variables"] == {
+            "region": "EU",
+            "cutoff": "a=b",
+        }
+
+    @patch("qualytics.cli.operations.get_client")
+    @patch("qualytics.cli.operations.run_scan")
+    def test_scan_rejects_check_variable_without_value(
+        self, mock_run, mock_get_client, cli_runner
+    ):
+        mock_get_client.return_value = _mock_client()
+        result = cli_runner.invoke(
+            app,
+            ["operations", "scan", "--datastore-id", "42", "--check-variable", "x"],
+        )
+        assert result.exit_code == 1
+        assert "NAME=VALUE" in result.output
+        mock_run.assert_not_called()
+
+    @patch("qualytics.cli.operations.get_client")
+    @patch("qualytics.cli.operations.run_scan")
+    def test_scan_rejects_both_thresholds(self, mock_run, mock_get_client, cli_runner):
+        """The API refuses both bounds together (QUA-3311)."""
+        mock_get_client.return_value = _mock_client()
+        result = cli_runner.invoke(
+            app,
+            [
+                "operations",
+                "scan",
+                "--datastore-id",
+                "42",
+                "--greater-than-time",
+                "2026-01-01T00:00:00",
+                "--greater-than-batch",
+                "10",
+            ],
+        )
+        assert result.exit_code == 1
+        assert "mutually exclusive" in result.output
+        mock_run.assert_not_called()
+
+    @patch("qualytics.cli.operations.get_client")
+    @patch("qualytics.cli.operations.run_scan")
+    def test_full_scan_sends_starting_threshold(
+        self, mock_run, mock_get_client, cli_runner
+    ):
+        mock_get_client.return_value = _mock_client()
+        result = cli_runner.invoke(
+            app,
+            [
+                "operations",
+                "scan",
+                "--datastore-id",
+                "42",
+                "--greater-than-batch",
+                "10",
+                "--background",
+            ],
+        )
+        assert result.exit_code == 0
+        kwargs = mock_run.call_args.kwargs
+        assert kwargs["incremental"] is None
+        assert kwargs["greater_than_batch"] == 10
+        assert kwargs["check_variables"] is None
 
     @patch("qualytics.cli.operations.get_client")
     def test_rejects_invalid_remediation(self, mock_get_client, cli_runner):

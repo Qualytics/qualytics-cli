@@ -845,6 +845,22 @@ class TestRuleContract:
             c = _one(name, kwargs=kwargs)[0]
             assert c.check["coverage"] is None, name
 
+    def test_contract_matches_controlplane_spec_for_unlisted_rules(self):
+        """These rules used to fall back to the single/filterable/coverage default."""
+        from qualytics.services.rules import contract_for
+
+        expected = {
+            "anyNotNull": ("multi", True, True),
+            "dataDiff": ("multi", True, False),
+            "isReplicaOf": ("multi", True, False),
+            "entityResolution": ("calculated", True, False),
+            "maxPartitionSize": ("none", False, False),
+            "minPartitionSize": ("none", False, False),
+        }
+        for rule, contract in expected.items():
+            c = contract_for(rule)
+            assert (c.fields, c.filterable, c.coverage) == contract, rule
+
     def test_coverage_supporting_rule_keeps_it(self):
         c = _one("expect_column_values_to_not_be_null", column="a")[0]
         assert c.check["coverage"] == 1.0

@@ -41,6 +41,20 @@ qualytics datastores create \
   --dry-run
 ```
 
+## Updating
+
+```bash
+# Profile the tables Qualytics writes to the enrichment destination
+qualytics datastores update --id 1 --enrichment-auto-profile
+
+# Scan default: one anomaly per failed check for a record failing several
+qualytics datastores update --id 1 --one-record-anomaly-per-check
+```
+
+Changing this default also writes it to every container in the datastore.
+A single container can then differ with
+`qualytics containers update --id 10 --no-one-record-anomaly-per-check`.
+
 ## Listing and Retrieving
 
 ```bash

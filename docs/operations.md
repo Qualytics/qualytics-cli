@@ -49,12 +49,24 @@ qualytics operations scan --datastore-id 1 --incremental
 
 # Disable auto-resolution of passed anomalies (server default is on)
 qualytics operations scan --datastore-id 1 --no-auto-resolve-passed-anomalies
+
+# Start past a threshold: a full scan reads only rows whose incremental field
+# is greater than it (and keeps each container's checkpoint)
+qualytics operations scan --datastore-id 1 --greater-than-time 2026-12-01T00:00:00
+
+# Fill {{ region }} placeholders in check filters and computed SQL
+qualytics operations scan --datastore-id 1 --check-variable region=EU
 ```
 
 Runs quality checks against the data and detects anomalies. When a scan
 completes, open anomalies whose fingerprints no longer fail are auto-resolved
 unless `--no-auto-resolve-passed-anomalies` is passed. Auto-resolution is
-silently disabled for incremental scans regardless of the flag.
+silently disabled for incremental scans and for scans with a starting
+threshold, regardless of the flag.
+
+`--greater-than-time` and `--greater-than-batch` are mutually exclusive.
+`--check-variable NAME=VALUE` can be repeated; each value overrides the
+default the container's additional metadata gives.
 
 ## Running in Background
 

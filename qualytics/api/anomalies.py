@@ -18,7 +18,8 @@ def list_anomalies(
     timeframe: int | None = None,
     archived: str | None = None,
     sort_created: str | None = None,
-    sort_weight: str | None = None,
+    sort_impact_level: str | None = None,
+    impact_level: list[str] | None = None,
     source_enriched: bool | None = None,
     page: int = 1,
     size: int = 100,
@@ -52,8 +53,10 @@ def list_anomalies(
         params["archived"] = archived
     if sort_created:
         params["sort_created"] = sort_created
-    if sort_weight:
-        params["sort_weight"] = sort_weight
+    if sort_impact_level:
+        params["sort_impact_level"] = sort_impact_level
+    if impact_level:
+        params["impact_level"] = impact_level
     if source_enriched is not None:
         params["source_enriched"] = str(source_enriched).lower()
     response = client.get("anomalies", params=params)

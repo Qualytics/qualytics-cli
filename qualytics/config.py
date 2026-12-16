@@ -2,6 +2,7 @@
 
 import json
 import os
+import tempfile
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 
@@ -41,13 +42,44 @@ class ConfigError(ValueError):
     pass
 
 
+def write_private_file(path: str, text: str) -> None:
+    """Write *text* to *path* so only the current user can read it.
+
+    Used for anything holding a token. A new folder is created as 0700. The
+    text goes to a 0600 temporary file beside *path*, which then replaces it in
+    one step: a scheduled job reading the token never sees a half-written file,
+    and a config saved by an older version (maybe readable by other users) is
+    replaced by an owner-only one.
+    """
+    # Write through a symlink (a dotfiles-managed config) instead of replacing it.
+    target = os.path.realpath(path)
+    folder = os.path.dirname(target)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        dir=folder, prefix=f".{os.path.basename(target)}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def save_config(data):
-    """Save configuration data to the config file (YAML format)."""
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    with open(CONFIG_PATH, "w") as f:
+    """Save configuration data to the config file (YAML format), owner-only."""
+    write_private_file(
+        CONFIG_PATH,
         yaml.safe_dump(
-            data, f, default_flow_style=False, sort_keys=False, allow_unicode=True
-        )
+            data, default_flow_style=False, sort_keys=False, allow_unicode=True
+        ),
+    )
 
 
 def _config_from_env():
