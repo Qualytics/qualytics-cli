@@ -64,7 +64,7 @@ These commands follow the same rules as the UI. Admins can do all of them.
 
 - **Deactivate a flow or abort a run**: Editor on every datastore the flow touches.
 - **Activate or execute a flow**: Editor, plus the operation grant (Sync, Profile, Scan, Export or Materialize) for every operation action in the flow, on that action's datastore. Without it the request is refused (HTTP 403) before anything runs.
-- **Global Export actions**: executing a flow with a Global Export of check templates needs the Manager or Admin role; activating, deactivating or executing one with a Global Export of the Access Report needs Admin.
+- **Global Export actions**: activating, deactivating or executing a flow with a Global Export of check templates needs the Manager or Admin role; activating, deactivating or executing one with a Global Export of the Access Report needs Admin.
 - **System-managed flows**: Admin only.
 
 ## Flow runs
