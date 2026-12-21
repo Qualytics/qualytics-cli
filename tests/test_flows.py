@@ -5,7 +5,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from qualytics.api.client import NotFoundError, ServerError
+from qualytics.api.client import (
+    NotFoundError,
+    QualyticsAPIError,
+    QualyticsClient,
+    ServerError,
+)
 from qualytics.api.flows import (
     abort_flow_execution,
     execute_flow,
@@ -357,6 +362,19 @@ class TestFlowsCli:
         result = cli_runner.invoke(app, ["flows", "get", "--id", "7"])
         assert result.exit_code == 1
         assert "Failed to get flow 7: Request timed out after 30s." in result.stderr
+
+    def test_execute_shows_why_the_server_refused_it(self, cli_runner, client):
+        resp = MagicMock(ok=False, status_code=403, url="https://x/api/flows/7/execute")
+        resp.text = json.dumps({"detail": "Flow id: 7 is deactivated"})
+        try:
+            QualyticsClient._raise_for_status(resp)
+        except QualyticsAPIError as e:
+            client.post.side_effect = e
+        result = cli_runner.invoke(app, ["flows", "execute", "--id", "7"])
+        assert result.exit_code == 1
+        assert "Flow id: 7 is deactivated" in result.stderr
+        assert "expired" not in result.stderr
+        assert "auth login" not in result.stderr
 
     def test_execute_rejects_a_zero_poll_interval(self, cli_runner, client):
         result = cli_runner.invoke(

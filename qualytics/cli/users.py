@@ -7,7 +7,7 @@ from ..api.users import get_user, list_all_users
 from ..utils.serialization import OutputFormat, format_for_display
 
 from . import add_suggestion_callback
-from .output import err_console
+from .output import api_errors, err_console
 from .progress import status
 
 users_app = typer.Typer(
@@ -26,7 +26,10 @@ def users_list(
     """List all users."""
     client = get_client()
 
-    with status("[bold cyan]Fetching users...[/bold cyan]"):
+    with (
+        api_errors("list users"),
+        status("[bold cyan]Fetching users...[/bold cyan]"),
+    ):
         all_users = list_all_users(client)
 
     # An empty result still prints [] so stdout stays parseable.
@@ -47,7 +50,10 @@ def users_get(
     """Get a single user by ID."""
     client = get_client()
 
-    with status("[bold cyan]Fetching user...[/bold cyan]"):
+    with (
+        api_errors(f"get user {user_id}"),
+        status("[bold cyan]Fetching user...[/bold cyan]"),
+    ):
         result = get_user(client, user_id)
 
     typer.echo(format_for_display(result, fmt))

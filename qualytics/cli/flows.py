@@ -1,11 +1,8 @@
 """CLI commands for flows and flow executions."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 import typer
 
-from ..api.client import QualyticsAPIError, get_client
+from ..api.client import get_client
 from ..api.flows import (
     abort_flow_execution,
     execute_flow,
@@ -24,7 +21,7 @@ from ..services.flows import (
 from ..utils.serialization import OutputFormat, format_for_display
 
 from . import add_suggestion_callback
-from .output import err_console
+from .output import api_errors as _api_errors, err_console
 from .progress import status
 
 flows_app = typer.Typer(name="flows", help="List, run and manage flows")
@@ -74,21 +71,6 @@ def _check_choices(values: list[str] | None, valid: set[str], option: str) -> No
             f"{option}: unknown value(s) {', '.join(unknown)}. "
             f"Valid: {', '.join(sorted(valid))}"
         )
-
-
-@contextmanager
-def _api_errors(action: str, hint: str | None = None) -> Iterator[None]:
-    """Turn an API or network error into a one-line message (plus an optional hint) and exit 1."""
-    try:
-        yield
-    except (QualyticsAPIError, ConnectionError) as e:
-        # The client raises the built-in ConnectionError (no .message) for
-        # connection, SSL and timeout failures.
-        message = e.message if isinstance(e, QualyticsAPIError) else str(e)
-        err_console.print(f"[red]Failed to {action}: {message}[/red]")
-        if hint:
-            err_console.print(f"[yellow]{hint}[/yellow]")
-        raise typer.Exit(code=1)
 
 
 _FORMAT_OPTION = typer.Option(

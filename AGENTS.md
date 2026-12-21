@@ -128,13 +128,16 @@ Non-2xx responses raise typed exceptions:
 
 ```
 QualyticsAPIError (base)
-├── AuthenticationError  ← 401, 403
+├── AuthenticationError  ← 401 (re-login hint + server detail)
+│   └── PermissionDeniedError ← 403 (server detail, no re-login hint)
 ├── NotFoundError        ← 404
 ├── ConflictError        ← 409
 └── ServerError          ← 5xx
 ```
 
 CLI commands catch specific exceptions for business logic (e.g., `ConflictError` for upsert patterns in `checks import`) and let unexpected errors propagate.
+
+A 403 means the token was accepted but the request was refused (a missing role or grant, a deactivated flow), so `PermissionDeniedError` carries the server's `detail` and no re-login hint. Commands that should report a failed request as one line and exit 1 wrap the call in `cli/output.py`'s `api_errors(action)` context manager.
 
 ### SSL Verification
 
@@ -553,6 +556,7 @@ uv run pytest --cov --cov-report=term-missing  # With coverage
 | `test_quality_checks.py` | API layer (endpoints, params, pagination), CLI commands (all 9), service import (upsert, dry-run, multi-datastore), promotion workflow, edge cases |
 | `test_serialization.py` | Format detection, YAML/JSON load/dump, datetime preservation, display formatting |
 | `test_tags.py` | Tag API (name quoting, name lookup, delete by ID with name-route fallback), CLI create (team tags) and delete |
+| `test_users.py`, `test_teams.py` | CLI list/get report a refused (403) or expired (401) request as one line and exit 1 |
 | `test_schedule.py` | schedule export-metadata: crontab merge keeps other jobs and replaces the same export, token kept out of crontab/scripts, owner-only files, Windows scripts, unsupported OS |
 | `test_sql_aliases.py` | containers import auto-alias: outer SELECT detection, which items get `expr_N`, queries left unchanged, import payload |
 
