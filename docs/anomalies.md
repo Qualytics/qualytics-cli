@@ -10,7 +10,7 @@ Anomalies are data quality issues detected during scan operations. The CLI lets 
 | `anomalies list` | List anomalies for a `--datastore-id`, filterable by status, type, date |
 | `anomalies update` | Update status to `Active` or `Acknowledged` (single or bulk) |
 | `anomalies archive` | Soft-delete with status: `Resolved`, `Invalid`, `Duplicate`, `Discarded` |
-| `anomalies delete` | Hard-delete anomalies (single or bulk) |
+| `anomalies delete` | Hard-delete archived anomalies (single or bulk) |
 
 ## Listing Anomalies
 
@@ -78,6 +78,8 @@ qualytics anomalies archive --id 42 --status Invalid
 Available archive statuses: `Resolved`, `Invalid`, `Duplicate`, `Discarded`.
 
 ## Deleting
+
+Only archived anomalies can be permanently deleted. If any of the given anomalies is not archived, the server refuses the request with a 409 and nothing is deleted. Archive them first with `anomalies archive`.
 
 ```bash
 # Delete a single anomaly

@@ -196,7 +196,7 @@ Anomaly CRUD for CI/CD gating and status management. Anomalies are created by fa
 **Status model:**
 - **Open statuses** (via `update` command → PUT/PATCH): `Active`, `Acknowledged`
 - **Archive statuses** (via `archive` command → DELETE with `archive=true`): `Resolved`, `Invalid`, `Duplicate`, `Discarded`
-- **Hard delete** (via `delete` command → DELETE with `archive=false`): permanent removal
+- **Hard delete** (via `delete` command → DELETE with `archive=false`): permanent removal of archived anomalies; the server answers 409 for an anomaly that is not archived
 
 **API functions:**
 - `list_anomalies()` — GET /anomalies with 14+ filter params (datastore, container, quality_check, status, anomaly_type, tag, rule_type, start_date, end_date, timeframe, archived, sort_created, sort_impact_level, impact_level)
@@ -212,7 +212,7 @@ Anomaly CRUD for CI/CD gating and status management. Anomalies are created by fa
 - `list` — filterable by `--datastore-id`, `--container`, `--check-id`, `--status`, `--type`, `--tag`, `--start-date`, `--end-date`, `--impact-level`; `--sort-impact-level asc|desc`
 - `update` — single (`--id`) or bulk (`--ids`), validates open statuses only
 - `archive` — single or bulk soft-delete with status (default: `Resolved`)
-- `delete` — single or bulk hard-delete
+- `delete` — single or bulk hard-delete of archived anomalies
 
 **CI use case:**
 ```bash

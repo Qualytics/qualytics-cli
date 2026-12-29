@@ -296,7 +296,7 @@ def anomalies_delete(
         help='Comma-separated anomaly IDs for bulk delete. Example: "1,2,3"',
     ),
 ):
-    """Permanently delete anomalies (hard-delete)."""
+    """Permanently delete archived anomalies (hard-delete). Archive open anomalies first."""
     if not anomaly_id and not ids:
         print("[red]Must specify --id or --ids.[/red]")
         raise typer.Exit(code=1)
